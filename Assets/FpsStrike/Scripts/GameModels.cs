@@ -139,7 +139,7 @@ namespace FpsStrike
         GameObject BuildPistol(Weapon w)
         {
             var g = NewModel("Pistol"); var t = g.transform;
-            w.tip = new Vector3(0, 0.018f, 0.165f); w.sightY = 0.058f; w.sightZ = 0.0f; w.adsZ = 0.42f;   // 높은 가늠자: 슬라이드가 조준점 아래로 내려가 적을 덜 가림
+            w.tip = new Vector3(0, 0.018f, 0.165f); w.sightY = 0.058f; w.sightZ = 0.0f; w.adsZ = 0.56f;   // 높은 가늠자: 슬라이드가 조준점 아래로 내려가 적을 덜 가림
             var ov = TryOverride("Pistol", t, out var mz, out var st);
             if (ov != null) { ApplyOverride(w, ov, mz, st); Hand(t, new Vector3(0, -0.06f, -0.01f), 15, 0, false); return Finish(g); }
             var M = mGunMetal; var Pl = mGunPolymer;
