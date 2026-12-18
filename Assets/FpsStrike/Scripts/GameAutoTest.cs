@@ -41,6 +41,7 @@ namespace FpsStrike
         }
 
         // ---------- 연출 스크린샷: 가까운 적 3명(한 명은 웅크림)과 무기별 정조준 ----------
+        bool atDeathShot;
         int scStep = -1; float scT, scYaw; readonly System.Collections.Generic.List<Enemy> scEnemies = new System.Collections.Generic.List<Enemy>();
         readonly System.Collections.Generic.List<Vector2> scPos = new System.Collections.Generic.List<Vector2>();
         static readonly string[] ScWeapon = { "rifle", "pistol", "shotgun" };
@@ -135,6 +136,11 @@ namespace FpsStrike
             Controls.Pause = false;
 
             if (Showcase()) return;
+
+            // 처음 쓰러지는 적 (사망 애니메이션 확인용)
+            if (!atDeathShot)
+                foreach (var e in enemies)
+                    if (!e.alive && e.deathT > 0.6f) { atDeathShot = true; Shot("enemy-dying"); break; }
 
             // 가장 가까운, 보이는 적을 조준합니다.
             Enemy best = null; float bd = 1e9f;

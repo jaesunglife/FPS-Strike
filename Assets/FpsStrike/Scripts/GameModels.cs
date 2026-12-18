@@ -201,6 +201,7 @@ namespace FpsStrike
             public Quaternion shRBase = Quaternion.identity;
             public Material[] mats; public Color[] cols;
             public Animator anim; public bool animSpeed, animCrouch, animDie;
+            public bool model; public Transform muzzle;   // 실제 모델 프리팹인지, 총구 위치
         }
 
         static readonly Dictionary<string, Material> camoCache = new Dictionary<string, Material>();
@@ -227,6 +228,16 @@ namespace FpsStrike
                         if (p.name == "Die" && p.type == AnimatorControllerParameterType.Trigger) rig.animDie = true;
                     }
                 rig.helmet = FindDeep(o.transform, "Helmet");
+                rig.muzzle = FindDeep(o.transform, "Muzzle");
+                rig.model = true;
+                // 병과마다 같은 모델을 쓰면 병과 색으로 살짝 물들여 구분합니다 (Enemy_병과 프리팹은 그대로)
+                if (pf.name == "Enemy")
+                    for (int i = 0; i < rig.mats.Length; i++)
+                        if (rig.mats[i].HasProperty("_Color") && rig.mats[i].name.IndexOf("Gun", System.StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            var c = Color.Lerp(rig.cols[i], T.color, 0.55f); c.a = rig.cols[i].a;
+                            rig.mats[i].color = c; rig.cols[i] = c;
+                        }
                 // 코드 애니메이션용 빈 관절(모델에는 영향 없음)
                 rig.hipL = Empty(root, Vector3.zero); rig.hipR = Empty(root, Vector3.zero); rig.kneeL = Empty(root, Vector3.zero); rig.kneeR = Empty(root, Vector3.zero);
                 rig.shR = Empty(root, Vector3.zero);

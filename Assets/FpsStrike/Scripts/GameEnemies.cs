@@ -127,6 +127,7 @@ namespace FpsStrike
 
         Vector3 EnemyMuzzle(Enemy e)
         {
+            if (e.alive && e.rig != null && e.rig.muzzle != null) return e.rig.muzzle.position;
             float c = Mathf.Cos(e.yaw), sn = Mathf.Sin(e.yaw), s = e.s;
             float lx = 0.05f * s, lz = (e.type == "sniper" ? 1.0f : e.type == "heavy" ? 0.92f : 0.82f) * s;
             // 오른쪽 = (cos, -sin), 앞 = (sin, cos)
@@ -195,6 +196,7 @@ namespace FpsStrike
             // 엄폐 중인데 엄폐 지점이 플레이어에게 노출되면 포기
             if (atCover && e.coverState == 0 && e.crouchK > 0.9f && e.los) { e.hasCover = false; e.coverCd = 3f; }
             e.crouchK = Mathf.MoveTowards(e.crouchK, wantCrouch ? 1 : 0, dt * 5);
+            if (e.rig != null && e.rig.model && !e.rig.animCrouch) e.crouchK = 0; // 웅크림 애니가 없는 모델은 서서 엄폐(땅에 파묻히지 않게)
 
             // ---- 이동 의도 ----
             float mx = 0, mz = 0, spd = T.speed * (1 + 0.03f * (wave - 1));
