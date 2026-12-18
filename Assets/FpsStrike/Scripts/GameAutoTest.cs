@@ -40,6 +40,86 @@ namespace FpsStrike
             Debug.Log("[AutoTest] screenshot " + file);
         }
 
+        // ---------- 연출 스크린샷: 가까운 적 3명(한 명은 웅크림)과 무기별 정조준 ----------
+        int scStep = -1; float scT, scYaw; readonly System.Collections.Generic.List<Enemy> scEnemies = new System.Collections.Generic.List<Enemy>();
+        readonly System.Collections.Generic.List<Vector2> scPos = new System.Collections.Generic.List<Vector2>();
+        static readonly string[] ScWeapon = { "rifle", "pistol", "shotgun" };
+
+        void Shot(string name)
+        {
+            string dir = ArgValue("-autotestOut", Path.Combine(Application.temporaryCachePath, "autotest"));
+            Directory.CreateDirectory(dir);
+            StartCoroutine(AtCapture(Path.Combine(dir, name + ".png")));
+        }
+
+        /// <summary>처음 몇 초 동안 연출 장면을 찍습니다. 진행 중이면 true.</summary>
+        bool Showcase()
+        {
+            if (scStep >= 9) return false;
+            scT += dt;
+            Controls.Fire = false;
+            if (scStep == -1)
+            {
+                if (scT < 0.8f) return true;
+                // 9m 앞까지 발목 높이와 가슴 높이가 모두 트인 방향을 고릅니다.
+                scYaw = yaw;
+                for (int k = 0; k < 32; k++)
+                {
+                    float a = yaw + k * Mathf.PI / 16f, sx = Mathf.Sin(a), cz = Mathf.Cos(a), rx = cz, rz = -sx;
+                    bool ok = true;
+                    foreach (float side in new[] { -2.2f, 0f, 2.2f })
+                        foreach (float h in new[] { 0.25f, 1.4f })
+                        {
+                            var from = new Vector3(px + rx * side * 0.3f, h, pz + rz * side * 0.3f);
+                            var to = new Vector3(px + sx * 9.5f + rx * side, h, pz + cz * 9.5f + rz * side);
+                            if (!ClearLine(from, to)) ok = false;
+                        }
+                    if (ok) { scYaw = a; break; }
+                }
+                yaw = scYaw; pitch = -0.03f;
+                float fx = Mathf.Sin(scYaw), fz = Mathf.Cos(scYaw), qx = fz, qz = -fx;
+                interT = 30f; // 연출 중에는 웨이브 시작을 미룹니다
+                scEnemies.Add(MakeEnemy("assault", px + fx * 6.5f, pz + fz * 6.5f));
+                scEnemies.Add(MakeEnemy("heavy", px + fx * 8.5f - qx * 2.2f, pz + fz * 8.5f - qz * 2.2f));
+                scEnemies.Add(MakeEnemy("sniper", px + fx * 5f + qx * 2.0f, pz + fz * 5f + qz * 2.0f));
+                foreach (var e in scEnemies) scPos.Add(new Vector2(e.x, e.z));
+                Debug.Log("[AutoTest] showcase yaw=" + (scYaw * Mathf.Rad2Deg).ToString("0"));
+                scStep = 0; scT = 0;
+                return true;
+            }
+            // 연출 적은 제자리에 붙잡아 두고, 세 번째 적은 웅크리게 합니다.
+            for (int i = 0; i < scEnemies.Count; i++)
+            {
+                var e = scEnemies[i];
+                if (!e.alive) continue;
+                e.cd = Mathf.Max(e.cd, 1f);
+                e.x = scPos[i].x; e.z = scPos[i].y;
+                e.yaw = Mathf.Atan2(px - e.x, pz - e.z);
+                if (i == 2) { e.crouchK = 1f; e.yaw += Mathf.PI * 0.5f; } // 옆모습으로 웅크린 자세 확인
+            }
+            yaw = scYaw;
+            Controls.Ads = scStep >= 2;
+            switch (scStep)
+            {
+                case 0: if (scT > 0.15f) { scStep = 1; scT = 0; } break;
+                case 1: if (scT > 0.5f) { Shot("close-enemies"); scStep = 2; scT = 0; } break;
+                default:
+                    int w = (scStep - 2) / 2; bool shoot = (scStep - 2) % 2 == 1;
+                    if (w >= 3) { Controls.Ads = false; SelectWeapon(0, true); interT = 2.5f; scStep = 9; Debug.Log("[AutoTest] showcase done"); return false; }
+                    if (!shoot) { if (scT > 0.05f) { if (cur != w) SelectWeapon(w, true); scStep++; scT = 0; } }
+                    else if (scT > 1.1f) { Shot("ads-" + ScWeapon[w]); scStep++; scT = 0; }
+                    break;
+            }
+            // 가운데 적의 가슴을 겨눕니다.
+            if (scEnemies.Count > 0)
+            {
+                var c = scEnemies[0];
+                float dx = c.x - px, dz = c.z - pz, d = Mathf.Sqrt(dx * dx + dz * dz);
+                pitch = Mathf.Atan2(1.25f * c.s - (py + eye), d);
+            }
+            return true;
+        }
+
         /// <summary>Controls.Read() 직후에 불립니다. 입력을 덮어써서 자동으로 플레이합니다.</summary>
         void AutoTestTick()
         {
@@ -53,6 +133,8 @@ namespace FpsStrike
             atTime += dt;
             Controls.Look = Controls.PadLook = Vector2.zero;
             Controls.Pause = false;
+
+            if (Showcase()) return;
 
             // 가장 가까운, 보이는 적을 조준합니다.
             Enemy best = null; float bd = 1e9f;
