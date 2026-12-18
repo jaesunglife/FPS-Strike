@@ -1,0 +1,311 @@
+using UnityEngine;
+
+namespace FpsStrike
+{
+    /// <summary>
+    /// 재질, 절차적 텍스처, 기본 메시를 만듭니다. 외부 그림 파일 없이 모두 코드로 생성합니다.
+    /// 빌드에서 셰이더가 빠지지 않도록 자동 설정이 Resources/FpsStrike 에 원본 재질을 만들어 두고, 여기서 복제해 씁니다.
+    /// </summary>
+    public static class Gfx
+    {
+        public const int VmLayer = 31;           // 1인칭 총 모델 전용 레이어
+        static Material litT, spriteT, unlitT, addT;
+        public static Mesh Cube, Sphere, Cylinder, Quad;
+        static System.Random rng = new System.Random(7);
+
+        public static void Init()
+        {
+            litT = Load("Lit", "Standard", "Legacy Shaders/Diffuse");
+            spriteT = Load("Sprite", "Sprites/Default", "Unlit/Transparent");
+            unlitT = Load("Unlit", "Unlit/Color", "Sprites/Default");
+            addT = Load("Additive", "Legacy Shaders/Particles/Additive", "Sprites/Default");
+            Cube = GrabMesh(PrimitiveType.Cube);
+            Sphere = GrabMesh(PrimitiveType.Sphere);
+            Cylinder = GrabMesh(PrimitiveType.Cylinder);
+            Quad = GrabMesh(PrimitiveType.Quad);
+        }
+
+        static Material Load(string res, params string[] shaders)
+        {
+            var m = Resources.Load<Material>("FpsStrike/" + res);
+            if (m != null) return m;
+            foreach (var s in shaders)
+            {
+                var sh = Shader.Find(s);
+                if (sh != null) return new Material(sh);
+            }
+            return new Material(Shader.Find("Hidden/InternalErrorShader"));
+        }
+
+        static Mesh GrabMesh(PrimitiveType t)
+        {
+            var go = GameObject.CreatePrimitive(t);
+            // 복사본에 흰색 정점 색을 넣어 두면 정점 색을 쓰는 반투명 셰이더(Sprites/Default)에서도 그대로 보입니다.
+            var mesh = Object.Instantiate(go.GetComponent<MeshFilter>().sharedMesh);
+            var cols = new Color32[mesh.vertexCount];
+            for (int i = 0; i < cols.Length; i++) cols[i] = new Color32(255, 255, 255, 255);
+            mesh.colors32 = cols;
+            Object.Destroy(go);
+            return mesh;
+        }
+
+        public static float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+
+        // ---------------- 재질 ----------------
+        public static Material Lit(Color c, Texture2D tex = null, float gloss = 0.08f)
+        {
+            var m = new Material(litT) { color = c };
+            if (tex != null) m.mainTexture = tex;
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", gloss);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+            return m;
+        }
+        public static Material Unlit(Color c) => new Material(unlitT) { color = c };
+        public static Material Sprite(Color c, Texture2D tex = null)
+        {
+            var m = new Material(spriteT) { color = c };
+            if (tex != null) m.mainTexture = tex;
+            return m;
+        }
+        public static Material Additive(Texture2D tex, Color c)
+        {
+            var m = new Material(addT);
+            if (tex != null) m.mainTexture = tex;
+            if (m.HasProperty("_TintColor")) m.SetColor("_TintColor", c); else m.color = c;
+            return m;
+        }
+
+        // ---------------- 오브젝트 ----------------
+        public static GameObject Obj(string name, Mesh mesh, Material mat, Transform parent, Vector3 pos, Vector3 scale, bool shadows = true)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = shadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = shadows;
+            return go;
+        }
+
+        public static void SetLayer(GameObject go, int layer)
+        {
+            go.layer = layer;
+            foreach (Transform t in go.transform) SetLayer(t.gameObject, layer);
+        }
+
+        /// <summary>텍스처가 실제 크기(m)에 맞게 반복되는 상자 메시. 중심이 원점.</summary>
+        public static Mesh BoxMesh(float w, float h, float d, float texMeters)
+        {
+            var v = new Vector3[24]; var n = new Vector3[24]; var uv = new Vector2[24]; var tri = new int[36];
+            float x = w / 2, y = h / 2, z = d / 2;
+            int vi = 0, ti = 0;
+            void Face(Vector3 nn, Vector3 a, Vector3 b, Vector3 c, Vector3 dd, float uw, float uh)
+            {
+                v[vi] = a; v[vi + 1] = b; v[vi + 2] = c; v[vi + 3] = dd;
+                for (int k = 0; k < 4; k++) n[vi + k] = nn;
+                float su = uw / texMeters, sv = uh / texMeters;
+                uv[vi] = new Vector2(0, 0); uv[vi + 1] = new Vector2(su, 0); uv[vi + 2] = new Vector2(su, sv); uv[vi + 3] = new Vector2(0, sv);
+                tri[ti++] = vi; tri[ti++] = vi + 2; tri[ti++] = vi + 1;
+                tri[ti++] = vi; tri[ti++] = vi + 3; tri[ti++] = vi + 2;
+                vi += 4;
+            }
+            Face(Vector3.forward, new Vector3(x, -y, z), new Vector3(-x, -y, z), new Vector3(-x, y, z), new Vector3(x, y, z), w, h);
+            Face(Vector3.back, new Vector3(-x, -y, -z), new Vector3(x, -y, -z), new Vector3(x, y, -z), new Vector3(-x, y, -z), w, h);
+            Face(Vector3.right, new Vector3(x, -y, -z), new Vector3(x, -y, z), new Vector3(x, y, z), new Vector3(x, y, -z), d, h);
+            Face(Vector3.left, new Vector3(-x, -y, z), new Vector3(-x, -y, -z), new Vector3(-x, y, -z), new Vector3(-x, y, z), d, h);
+            Face(Vector3.up, new Vector3(-x, y, -z), new Vector3(x, y, -z), new Vector3(x, y, z), new Vector3(-x, y, z), w, d);
+            Face(Vector3.down, new Vector3(-x, -y, z), new Vector3(x, -y, z), new Vector3(x, -y, -z), new Vector3(-x, -y, -z), w, d);
+            var col = new Color32[24];
+            for (int i = 0; i < 24; i++) col[i] = new Color32(255, 255, 255, 255);
+            var m = new Mesh { vertices = v, normals = n, uv = uv, colors32 = col, triangles = tri };
+            m.RecalculateBounds();
+            return m;
+        }
+
+        // ---------------- 절차적 텍스처 ----------------
+        static Texture2D NewTex(int w, int h, bool repeat = true)
+        {
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, true);
+            t.wrapMode = repeat ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            t.anisoLevel = 4;
+            return t;
+        }
+
+        static void Speckle(Color[] px, int w, int h, int n, float amt, int maxSize)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                bool dark = rng.NextDouble() < 0.5;
+                float a = (float)rng.NextDouble() * amt;
+                int x0 = rng.Next(w), y0 = rng.Next(h), s = 1 + rng.Next(maxSize);
+                for (int yy = 0; yy < s; yy++)
+                    for (int xx = 0; xx < s; xx++)
+                    {
+                        int idx = ((y0 + yy) % h) * w + (x0 + xx) % w;
+                        px[idx] = Color.Lerp(px[idx], dark ? Color.black : new Color(1f, 0.95f, 0.86f), a);
+                    }
+            }
+        }
+
+        static void Fill(Color[] px, int w, int x0, int y0, int x1, int y1, Color c, float a, int h)
+        {
+            for (int y = Mathf.Max(0, y0); y < Mathf.Min(h, y1); y++)
+                for (int x = Mathf.Max(0, x0); x < Mathf.Min(w, x1); x++)
+                    px[y * w + x] = Color.Lerp(px[y * w + x], c, a);
+        }
+
+        static void Disc(Color[] px, int w, int h, float cx, float cy, float r, Color c, float a)
+        {
+            for (int y = (int)(cy - r); y <= (int)(cy + r); y++)
+                for (int x = (int)(cx - r); x <= (int)(cx + r); x++)
+                {
+                    float dx = x - cx, dy = y - cy;
+                    if (dx * dx + dy * dy > r * r) continue;
+                    int xi = ((x % w) + w) % w, yi = ((y % h) + h) % h;
+                    px[yi * w + xi] = Color.Lerp(px[yi * w + xi], c, a);
+                }
+        }
+
+        static Texture2D Done(Texture2D t, Color[] px) { t.SetPixels(px); t.Apply(true); return t; }
+
+        static Color Hex(int rgb) => new Color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f);
+
+        public static Texture2D Ground()
+        {
+            int S = 256; var t = NewTex(S, S); var px = new Color[S * S];
+            var b = Hex(0xb88c62); for (int i = 0; i < px.Length; i++) px[i] = b;
+            Speckle(px, S, S, 5000, 0.14f, 3);
+            for (int i = 0; i < 30; i++) Disc(px, S, S, rng.Next(S), rng.Next(S), R(4, 16), Hex(0x5a3c28), 0.16f);
+            for (int i = 0; i < 6; i++)
+            {
+                float x = rng.Next(S), y = rng.Next(S);
+                for (int j = 0; j < 60; j++) { x += R(-2.5f, 2.5f); y += R(-2.5f, 2.5f); Disc(px, S, S, x, y, 0.8f, Hex(0x46301a), 0.35f); }
+            }
+            return Done(t, px);
+        }
+
+        public static Texture2D Concrete()
+        {
+            int S = 256; var t = NewTex(S, S); var px = new Color[S * S];
+            var b = Hex(0x9b958b); for (int i = 0; i < px.Length; i++) px[i] = b;
+            Speckle(px, S, S, 4000, 0.12f, 3);
+            Fill(px, S, 0, 0, S, 3, Hex(0x28231e), 0.5f, S); Fill(px, S, 0, 0, 3, S, Hex(0x28231e), 0.5f, S);
+            Fill(px, S, 0, S / 2 - 1, S, S / 2 + 1, Hex(0x28231e), 0.45f, S);
+            Fill(px, S, 0, 0, S, 40, Hex(0x3c3228), 0.25f, S);
+            return Done(t, px);
+        }
+
+        public static Texture2D Crate()
+        {
+            int S = 128; var t = NewTex(S, S); var px = new Color[S * S];
+            for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) px[y * S + x] = ((y / (S / 6)) % 2 == 0) ? Hex(0x94693b) : Hex(0x7d5730);
+            var fr = Hex(0x4e3418);
+            Fill(px, S, 0, 0, S, 12, fr, 1, S); Fill(px, S, 0, S - 12, S, S, fr, 1, S); Fill(px, S, 0, 0, 12, S, fr, 1, S); Fill(px, S, S - 12, 0, S, S, fr, 1, S);
+            for (int i = 8; i < S - 8; i++) for (int k = -5; k <= 5; k++) { int x = i + k; if (x >= 0 && x < S) px[i * S + x] = fr; }
+            Speckle(px, S, S, 600, 0.25f, 2);
+            return Done(t, px);
+        }
+
+        public static Texture2D Container()
+        {
+            int S = 128; var t = NewTex(S, S); var px = new Color[S * S];
+            for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+                {
+                    int m = x % 8; float v = m < 3 ? 0.8f : m < 4 ? 0.9f : m < 6 ? 1.1f : 0.95f;
+                    px[y * S + x] = new Color(0.87f * v, 0.87f * v, 0.87f * v);
+                }
+            for (int i = 0; i < 60; i++) { int x = rng.Next(S), y = rng.Next(S); Fill(px, S, x, y, x + rng.Next(2, 9), y + rng.Next(2, 14), Hex(0x5a2808), 0.3f, S); }
+            Fill(px, S, 0, 0, S, 4, Color.black, 0.35f, S); Fill(px, S, 0, S - 4, S, S, Color.black, 0.35f, S);
+            return Done(t, px);
+        }
+
+        public static Texture2D Sandbag()
+        {
+            int W = 128, H = 64; var t = NewTex(W, H); var px = new Color[W * H];
+            var b = Hex(0x8f7a55); for (int i = 0; i < px.Length; i++) px[i] = b;
+            for (int r = 0; r < 3; r++) for (int i = 0; i < 6; i++)
+                {
+                    float cx = i * 28 + (r % 2) * 14, cy = r * 22 + 11;
+                    for (int y = (int)cy - 11; y <= cy + 11; y++) for (int x = (int)cx - 16; x <= cx + 16; x++)
+                        {
+                            float e = ((x - cx) / 15f) * ((x - cx) / 15f) + ((y - cy) / 10f) * ((y - cy) / 10f);
+                            int xi = ((x % W) + W) % W, yi = ((y % H) + H) % H;
+                            if (e < 0.8f) px[yi * W + xi] = Hex(0xa99068); else if (e < 1f) px[yi * W + xi] = Hex(0x3c2d19);
+                        }
+                }
+            return Done(t, px);
+        }
+
+        public static Texture2D Metal()
+        {
+            int S = 128; var t = NewTex(S, S); var px = new Color[S * S];
+            var b = Hex(0x7d8186); for (int i = 0; i < px.Length; i++) px[i] = b;
+            Speckle(px, S, S, 2500, 0.15f, 3);
+            for (int i = 0; i < 40; i++) { int x = rng.Next(S), y = rng.Next(S); Fill(px, S, x, y, x + rng.Next(2, 10), y + rng.Next(4, 20), Hex(0x783214), 0.25f, S); }
+            for (int y = 0; y < S; y += 32) Fill(px, S, 0, y, S, y + 2, Color.black, 0.3f, S);
+            return Done(t, px);
+        }
+
+        public static Texture2D SoftDot()
+        {
+            int S = 32; var t = NewTex(S, S, false); var px = new Color[S * S];
+            for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(S / 2f, S / 2f)) / (S / 2f);
+                    float a = Mathf.Clamp01(1 - d); a = a * a * (3 - 2 * a);
+                    px[y * S + x] = new Color(1, 1, 1, a);
+                }
+            return Done(t, px);
+        }
+
+        public static Texture2D FlashStar()
+        {
+            int S = 64; var t = NewTex(S, S, false); var px = new Color[S * S];
+            for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+                {
+                    float dx = x + 0.5f - 32, dy = y + 0.5f - 32; float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float ang = Mathf.Atan2(dy, dx); float spike = 0.45f + 0.55f * Mathf.Pow(Mathf.Abs(Mathf.Cos(ang * 4)), 6);
+                    float a = Mathf.Clamp01(1 - d / (32 * spike));
+                    var c = Color.Lerp(new Color(1f, 0.5f, 0.1f), new Color(1f, 1f, 0.9f), a);
+                    px[y * S + x] = new Color(c.r * a, c.g * a, c.b * a, a);
+                }
+            return Done(t, px);
+        }
+
+        public static Texture2D Vignette()
+        {
+            int S = 128; var t = NewTex(S, S, false); var px = new Color[S * S];
+            for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+                {
+                    float dx = (x - S / 2f) / (S / 2f), dy = (y - S / 2f) / (S / 2f);
+                    float d = Mathf.Sqrt(dx * dx + dy * dy) / 1.414f;
+                    float a = Mathf.Clamp01((d - 0.32f) / 0.68f);
+                    px[y * S + x] = new Color(0.67f, 0f, 0f, a * 0.8f);
+                }
+            return Done(t, px);
+        }
+
+        public static Texture2D Solid(Color c)
+        {
+            var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            t.SetPixels(new[] { c, c, c, c }); t.Apply();
+            return t;
+        }
+
+        public static Texture2D Circle(int S, Color c, bool ring)
+        {
+            var t = NewTex(S, S, false); var px = new Color[S * S];
+            for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(S / 2f, S / 2f));
+                    float a = ring ? Mathf.Clamp01(1.5f - Mathf.Abs(d - (S / 2f - 2))) : Mathf.Clamp01(S / 2f - d);
+                    px[y * S + x] = new Color(c.r, c.g, c.b, c.a * a);
+                }
+            return Done(t, px);
+        }
+    }
+}

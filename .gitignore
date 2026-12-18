@@ -1,4 +1,4 @@
-# Unity
+# Unity이 자동으로 만드는 폴더
 /[Ll]ibrary/
 /[Tt]emp/
 /[Oo]bj/
@@ -7,23 +7,15 @@
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
 /[Mm]emoryCaptures/
-/[Rr]ecordings/
 *.csproj
 *.sln
 *.suo
 *.user
-*.userprefs
 *.pidb
 *.booproj
-*.svd
-*.pdb
-*.mdb
-*.opendb
-*.VC.db
-*.apk
-*.aab
-*.unitypackage
-crashlytics-build.properties
 .vs/
 .idea/
-.DS_Store
+.vscode/
+*.apk
+*.aab
+crashlytics-build.properties
