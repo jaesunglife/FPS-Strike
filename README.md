@@ -1,101 +1,62 @@
-# Outpost Strike (모바일 1인칭 FPS 프로토타입)
+# FPS 스트라이크 (FPS Strike)
 
-Unity로 만든 Android용 1인칭 FPS 프로토타입입니다. 외부 에셋 없이 C# 스크립트만으로 맵, 캐릭터, 무기, 사운드, UI를 런타임에 생성하므로 프로젝트를 열고 바로 실행할 수 있습니다.
+해 질 녘 사막의 버려진 정유 기지에서 붉은 전갈단의 공격을 웨이브마다 막아내는 1인칭 3D 슈팅 게임입니다.
+이 저장소 **루트가 Unity 6 프로젝트(6000.0.32f1)** 이고, `web/` 폴더에 같은 규칙의 브라우저 시안이 있습니다.
+맵, 총, 적, 효과음을 모두 **코드로 만들기** 때문에 외부 에셋을 받을 필요가 없습니다.
 
-> 오리지널 프로젝트입니다. 특정 상용 게임의 이름, 캐릭터, 맵, 아트를 사용하지 않습니다.
+## Unity로 열기
+1. Unity Hub에서 **Unity 6000.0.32f1** 을 설치합니다. (Windows나 웹으로 내보내려면 모듈에 *Windows Build Support (Mono)*, *WebGL Build Support* 를 함께 고르세요.)
+2. Unity Hub → **Add → Add project from disk** → 이 저장소 폴더(최상위)를 고릅니다.
+3. 처음 열면 Input System 패키지를 받고, `FPS Strike` 자동 설정이 한 번 실행됩니다.
+   - `Assets/FpsStrike/Scenes/FpsStrike.unity` 씬과 기본 재질을 만들고 빌드 목록에 넣습니다.
+   - "새 입력 시스템을 켤까요?" 창이 뜨면 **Yes** 를 누르세요(에디터가 다시 시작됩니다). 눌러지지 않아도 키보드와 마우스로는 바로 할 수 있습니다.
+4. `FpsStrike` 씬에서 ▶ **플레이** 를 누르면 됩니다. (빈 씬에서 눌러도 게임이 스스로 만들어집니다.)
 
-## 요구 사항
+다시 설정하려면 메뉴 **FPS Strike → 프로젝트 자동 설정** 을 누르세요.
 
-- Unity 6 LTS (6000.x) 권장, Unity 2022.3 LTS 이상에서도 동작하도록 작성
-- Android 빌드 시: Unity Hub에서 **Android Build Support** 모듈(OpenJDK, SDK & NDK 포함) 설치
-- 렌더 파이프라인: Built-in 또는 URP 모두 가능 (기본 프리미티브 머티리얼을 복제해서 사용)
-- 입력: **Input Manager (Old)** 또는 **Both** (터치 처리에 기존 Input 클래스를 사용)
+## 빌드
+- **FPS Strike → Mac으로 빌드**: `Builds/Mac/FpsStrike.app`
+- **FPS Strike → Windows로 빌드**: `Builds/Windows/FpsStrike.exe` (Mono 백엔드)
+- **FPS Strike → WebGL로 빌드**: `Builds/WebGL`
 
-## 실행 방법
+## 조작
+| 동작 | 키보드 · 마우스 | 게임패드 |
+|---|---|---|
+| 이동 / 달리기 | WASD 또는 방향키 / Shift | 왼쪽 스틱 / 왼쪽 스틱 누르기 |
+| 시점 | 마우스 | 오른쪽 스틱 |
+| 사격 / 정조준 | 왼쪽 클릭 / 오른쪽 클릭 | RT / LT |
+| 점프 / 앉기 | Space / C (또는 왼쪽 Ctrl) | A / B |
+| 재장전 | R | X |
+| 무기 교체 | 1 2 3, 마우스 휠, Q | Y |
+| 수류탄 | G | RB |
+| 일시정지 | Esc 또는 P | Start |
 
-1. Unity Hub → **Add project from disk** → 이 폴더 선택 → 열기
-2. 메뉴 **MobileFPS → Setup Project (Scene + Android Settings)** 실행
-   - `Assets/Scenes/Main.unity` 생성 및 Build Settings 등록
-   - 가로 화면, IL2CPP, ARM64, 패키지명 `com.jaesung.outpoststrike` 설정
-   - Active Input Handling이 New 전용이면 Both로 바꾸고 에디터 재시작 안내
-3. Play 버튼으로 에디터에서 테스트 (빈 씬에서도 자동으로 게임이 생성됩니다)
+메뉴에서 마우스 감도를 바꿀 수 있고, 최고 점수는 PlayerPrefs `fpsStrikeHi` 에 저장됩니다.
 
-### 에디터 조작 (키보드/마우스)
+## 게임 내용
+- **무기 3종**: K-7 돌격소총(연사), P-9 권총(탄약 무한), M-8 산탄총(9발 산탄). 머리를 맞히면 피해가 커집니다.
+- **수류탄**: 튕기며 굴러가다 2초 뒤 폭발. 엄폐물 뒤에는 피해가 가지 않습니다.
+- **적 4종 (붉은 전갈단)**: 돌격병(점사), 산탄병(근접 돌진), 저격수(붉은 조준선이 보이면 엄폐!), 중장갑병(체력이 많고 계속 난사).
+  적은 시야가 트였을 때만 쏘고, 엄폐물을 돌아 다가오며, 플레이어가 달리거나 앉아 있으면 덜 맞힙니다.
+- **웨이브**: 웨이브마다 적 수, 체력, 명중률이 오르고 새로운 적이 나옵니다. 웨이브를 깨면 보너스 점수와 보급품(체력, 탄약, 수류탄)이 떨어집니다.
+- **맵 "붉은 정유소"**: 중앙 벙커, 2단 컨테이너, 나무 상자 발판, 모래주머니, 연료 탱크. 상자를 밟고 컨테이너 위로 올라갈 수 있습니다.
 
-| 키 | 동작 |
+## 구조
+| 파일 | 내용 |
 |---|---|
-| WASD | 이동 |
-| 마우스 (클릭으로 커서 잠금) | 조준 |
-| 왼쪽 클릭 / 오른쪽 클릭 | 사격 / 조준경(ADS) 토글 |
-| Shift / Space / C | 달리기 / 점프 / 앉기 |
-| R / Q 또는 휠 | 재장전 / 무기 교체 |
-| Esc | 일시정지 |
-| F1 | 터치 UI 미리보기 토글 |
+| `Assets/FpsStrike/Scripts/Game.cs` | 상태 흐름(메뉴, 플레이, 일시정지, 게임 오버), 카메라 두 대(월드 + 1인칭 총), 웨이브 |
+| `Scripts/GameWorld.cs` | 맵, 하늘·안개·조명, 상자 충돌과 광선 판정 (물리 엔진을 쓰지 않음) |
+| `Scripts/GamePlayer.cs` | 이동, 점프, 앉기, 시점, 피격 |
+| `Scripts/GameWeapons.cs` | 무기 3종, 1인칭 총 모델, 사격·반동·탄 퍼짐·정조준, 수류탄 |
+| `Scripts/GameEnemies.cs` | 적 4종의 모델, 시야, 엄폐물 회피, 사격 |
+| `Scripts/GameFx.cs` | 불꽃·먼지 파티클, 총알 궤적, 폭발, 보급품 |
+| `Scripts/GameHud.cs` | HUD(체력, 탄약, 레이더, 처치 기록, 피격 방향)와 메뉴 화면 |
+| `Scripts/Gfx.cs` | 절차적 텍스처, 재질, 메시 |
+| `Scripts/Sound.cs` | 효과음 합성 (WebGL에서도 동작) |
+| `Scripts/Controls.cs` | 키보드·마우스, 게임패드 (새 Input System 또는 기존 입력) |
+| `Editor/FpsStrikeSetup.cs` | 씬·재질 자동 생성과 빌드 메뉴 |
+| `web/index.html` | 같은 규칙의 브라우저 시안 (three.js). 로컬 웹 서버로 열면 바로 플레이 |
 
-에디터의 **Device Simulator**(Window → General → Device Simulator)를 쓰면 터치 조작도 확인할 수 있습니다.
-
-### 모바일 조작
-
-- 왼쪽 화면: 플로팅 조이스틱 이동 (끝까지 위로 밀면 달리기)
-- 오른쪽 화면 드래그: 조준 (FIRE 버튼을 누른 채 드래그해도 조준)
-- 버튼: FIRE(좌/우), AIM, RELOAD, JUMP, CROUCH, SWAP, 일시정지(II)
-- Android 뒤로 가기 버튼: 일시정지
-
-## Android 빌드
-
-1. File → Build Profiles(또는 Build Settings) → **Android** 선택 → Switch Platform
-2. `Main` 씬이 목록에 있는지 확인
-3. 기기를 USB 디버깅으로 연결 → **Build And Run**
-
-## 구현된 기능
-
-**1. 플레이어** (`Assets/Scripts/Player`)
-- 1인칭 카메라, CharacterController 이동, 가상 조이스틱, 드래그 조준
-- 점프, 앉기(천장 체크), 달리기, 낙하 시 리스폰
-- 체력, 피격 시 붉은 화면 효과와 피격 방향 표시, 자동 회복, 사망
-
-**2. 무기** (`Assets/Scripts/Combat`)
-- 레이캐스트 사격, 탄창/예비 탄약, 재장전(자동 재장전 포함)
-- 반동(일부 영구 + 회복), 탄 퍼짐(이동/점프/앉기/연사 반영), 거리별 데미지 감소, 헤드샷 배율
-- 조준경(ADS) 확대와 감도 보정, 저격총 스코프 오버레이
-- 4종 무기 교체: Carbine(자동소총), Sidearm(권총), Scattergun(산탄총), Marksman(저격총)
-- 총구 화염과 조명, 예광탄, 탄흔, 절차적 생성 사운드
-
-**3. 적 AI** (`Assets/Scripts/AI`)
-- 런타임 NavMesh 베이크 (AI Navigation 패키지 불필요)
-- 탐색 → 발견(시야각, 거리, 가림 체크) → 추적 → 공격, 피격 시 즉시 반응
-- 3종: Grunt(측면 이동 점사), Rusher(빠른 근접 돌격), Heavy(고체력 연사)
-- 사망 시 쓰러짐, 탄약/메디킷 드롭
-
-**4. 게임 진행** (`Assets/Scripts/Game`)
-- 5 웨이브 모드, 웨이브마다 적 수와 체력 증가, 웨이브 클리어 보너스와 탄약 보급
-- 점수, 킬 수, 플레이 시간, 최고 점수 저장
-- 승리(모든 웨이브 클리어) / 패배(사망)
-
-**5. UI** (`Assets/Scripts/UI`)
-- 조준점(탄 퍼짐에 따라 크기 변화, 적 조준 시 빨간색), 히트마커, 킬 피드
-- 체력 바, 탄약, 무기 이름, 웨이브 정보, 미니맵(적/아이템 표시)
-- 터치 버튼, 메인 메뉴, 일시정지, 설정(감도, 음량, Y축 반전), 결과 화면
-
-## 폴더 구조
-
-```
-Assets/
-  Editor/MobileFPSSetup.cs      # 메뉴: 씬 생성, Android 설정
-  Scripts/
-    Core/    GameBootstrap, WorldFactory, NavMeshBaker, Settings, UiLayout
-    Level/   LevelBuilder (맵 생성)
-    Player/  PlayerController, PlayerHealth, MobileInput
-    Combat/  WeaponManager, WeaponData, Health, HitBox, Combat(레이캐스트, 이펙트)
-    AI/      EnemyAI
-    Game/    GameManager, WaveManager, Pickup
-    UI/      HUD, UiDraw
-    Audio/   SoundFx
-```
-
-## 다음 단계 (출시 준비)
-
-- 프리미티브를 실제 3D 모델, 애니메이션, 텍스처, 사운드로 교체
-- IMGUI를 UGUI(Canvas) 또는 UI Toolkit으로 교체해 성능과 디자인 개선
-- 재화, 무기 구매/업그레이드, 저장 데이터
-- 모바일 최적화(LOD, 오클루전 컬링, 오브젝트 풀링), 광고/인앱결제
+## 글꼴과 라이선스
+- `Resources/FpsStrike/Fonts/BlackHanSans-Regular.ttf` 는 SIL Open Font License 1.1 글꼴을 게임에 쓰는 글자만 남겨 줄인 것입니다. 전문은 `Assets/FpsStrike/ThirdParty/` 에 있습니다.
+- `web/vendor/three.min.js` 는 three.js r128 (MIT, `web/vendor/three.LICENSE.txt`).
