@@ -194,6 +194,23 @@ namespace FpsStrike
                 GUI.matrix = m;
             }
 
+            DrawDamageNumbers(u, hdt);
+
+            // 적 수류탄 경고: 가까이 떨어지면 방향과 함께 표시
+            foreach (var n in grenades)
+            {
+                if (!n.enemy) continue;
+                var land = n.ring != null ? n.ring.transform.position : n.p;
+                float dd = Vector2.Distance(new Vector2(land.x, land.z), new Vector2(px, pz));
+                if (dd > 9) continue;
+                float ang = Mathf.Atan2(land.x - px, land.z - pz) - yaw;
+                var m = GUI.matrix;
+                GUIUtility.RotateAroundPivot(ang * Mathf.Rad2Deg, new Vector2(cx, cy));
+                float blink = 0.6f + 0.4f * Mathf.Sin(gameTime * 18);
+                Txt(new Rect(cx - 60 * u, cy - 120 * u, 120 * u, 26 * u), "수류탄!", stMid, TextAnchor.MiddleCenter, new Color(1f, 0.3f, 0.2f, blink));
+                GUI.matrix = m;
+            }
+
             // 웨이브 알림
             if (bannerT > 0)
             {

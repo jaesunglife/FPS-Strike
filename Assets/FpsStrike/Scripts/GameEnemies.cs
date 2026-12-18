@@ -21,6 +21,14 @@ namespace FpsStrike
         public bool alive = true, los, seen;
         public float cd, burstT, aimT = -1, losT, react = 0.6f, strafe, strafeT, avoidSide = 1, avoidT, stuckT, wander, wx, wz, walk, flash, deathT;
         public int burstN;
+        // 길찾기
+        public readonly List<Vector2> path = new List<Vector2>(); public int pathIdx; public float pathT; public Vector2 pathGoal;
+        // 엄폐
+        public bool hasCover; public Vector2 cover; public int coverState, peeks; public float coverT, coverCd, crouchK;
+        public Vector2 lastSeen; public float sinceSeen = 99, recentDmg, nadeCd = 4;
+        // 피격 반응
+        public float hitReact; public Vector3 hitDirLocal = Vector3.back, fallDirLocal = Vector3.back; public Vector2 knock;
+        public Transform helmet, armR; public float armThrow;
     }
 
     /// <summary>붉은 전갈단: 돌격병, 산탄병, 저격수, 중장갑병. 시야 판정, 엄폐물 회피, 사격.</summary>
@@ -55,7 +63,7 @@ namespace FpsStrike
             Add(new Vector3(0.6f, 0.36f, 0.4f), mDark, new Vector3(0, 1.12f, 0.01f), null);
             Add(new Vector3(0.4f, 0.4f, 0.14f), mBody, new Vector3(0, 1.1f, -0.24f), null);
             Add(new Vector3(0.3f, 0.3f, 0.3f), mSkin, new Vector3(0, 1.58f, 0), null);
-            Add(new Vector3(0.34f, 0.12f, 0.34f), mBody, new Vector3(0, 1.75f, 0), null);
+            var helmet = Add(new Vector3(0.34f, 0.12f, 0.34f), mBody, new Vector3(0, 1.75f, 0), null).transform;
             Add(new Vector3(0.26f, 0.08f, 0.04f), mVis, new Vector3(0, 1.6f, 0.16f), null);
             var armL = new GameObject("armL").transform; armL.SetParent(root, false); armL.localPosition = new Vector3(-0.36f, 1.32f, 0);
             Add(new Vector3(0.14f, 0.5f, 0.14f), mBody, new Vector3(0, -0.22f, 0), armL); armL.localRotation = Quaternion.Euler(-69, 0, -20);
@@ -72,7 +80,7 @@ namespace FpsStrike
             {
                 T = T, type = type, go = go, root = root, legL = legL, legR = legR,
                 mats = new[] { mBody, mDark, mSkin }, baseCols = new[] { mBody.color, mDark.color, mSkin.color },
-                x = x, z = z, hp = T.hp * hpMul, maxHp = T.hp * hpMul, s = s,
+                helmet = helmet, armR = armR, x = x, z = z, hp = T.hp * hpMul, maxHp = T.hp * hpMul, s = s,
                 cd = Random.Range(1f, 2f), strafe = Random.value < 0.5f ? 1 : -1, strafeT = Random.Range(1f, 3f)
             };
             if (type == "sniper")
@@ -137,14 +145,14 @@ namespace FpsStrike
             return new Vector2(dx, dz);
         }
 
-        float EnemyEye(Enemy e) => 1.55f * e.s;
+        float EnemyEye(Enemy e) => (1.55f - 0.42f * e.crouchK) * e.s;
 
         Vector3 EnemyMuzzle(Enemy e)
         {
             float c = Mathf.Cos(e.yaw), sn = Mathf.Sin(e.yaw), s = e.s;
             float lx = 0.12f * s, lz = (0.75f + (e.type == "sniper" ? 0.25f : 0)) * s;
             // 오른쪽 = (cos, -sin), 앞 = (sin, cos)
-            return new Vector3(e.x + lx * c + lz * sn, 1.22f * s, e.z - lx * sn + lz * c);
+            return new Vector3(e.x + lx * c + lz * sn, (1.22f - 0.42f * e.crouchK) * s, e.z - lx * sn + lz * c);
         }
 
         void UpdateEnemy(Enemy e)
@@ -154,8 +162,13 @@ namespace FpsStrike
             {
                 e.deathT += dt;
                 float k = Mathf.Min(1, e.deathT / 0.45f);
-                e.root.localRotation = Quaternion.Euler(-k * 88f, 0, 0);
+                k = 1 - (1 - k) * (1 - k);
+                // 맞은 방향으로 밀려나며 쓰러집니다
+                var axis = Vector3.Cross(Vector3.up, e.fallDirLocal);
+                if (axis.sqrMagnitude < 0.01f) axis = Vector3.right;
+                e.root.localRotation = Quaternion.AngleAxis(86f * k, axis.normalized);
                 e.root.localPosition = new Vector3(0, k * 0.15f, 0);
+                ApplyKnock(e, true);
                 if (e.deathT > 3) e.go.transform.position += Vector3.down * dt * 0.6f;
                 if (e.deathT > 4.5f)
                 {
@@ -168,7 +181,7 @@ namespace FpsStrike
             float dx = px - e.x, dz = pz - e.z, dist = Mathf.Max(0.001f, Mathf.Sqrt(dx * dx + dz * dz));
             dx /= dist; dz /= dist;
 
-            e.losT -= dt;
+            e.losT -= dt; e.pathT -= dt; e.coverCd -= dt; e.nadeCd -= dt;
             if (e.losT <= 0)
             {
                 bool was = e.los;
@@ -178,13 +191,49 @@ namespace FpsStrike
                 if (e.los && !was) e.react = Mathf.Max(e.react, e.type == "sniper" ? 0.6f : e.type == "heavy" ? 0.8f : Random.Range(0.45f, 0.75f));
                 if (e.los) e.seen = true;
             }
+            if (e.los) { e.lastSeen = new Vector2(px, pz); e.sinceSeen = 0; } else e.sinceSeen += dt;
+            e.recentDmg = Mathf.Max(0, e.recentDmg - dt * 25);
 
-            // 이동 의도
+            // ---- 엄폐 결정: 많이 다치면(또는 연속으로 맞으면) 가까운 엄폐물 뒤로 ----
+            bool canCover = e.type != "heavy" && e.type != "shotgun";
+            if (!e.hasCover && canCover && e.coverCd <= 0 && e.seen && (e.hp < e.maxHp * 0.6f || e.recentDmg > 30))
+            {
+                if (FindCover(e, out var cp)) { e.hasCover = true; e.cover = cp; e.coverState = 0; e.coverT = Random.Range(1.4f, 2.6f); e.peeks = 0; e.pathT = 0; }
+                else e.coverCd = 2f;
+            }
+            bool atCover = e.hasCover && Vector2.Distance(new Vector2(e.x, e.z), e.cover) < 0.7f;
+            bool wantCrouch = false;
+            if (atCover)
+            {
+                e.coverT -= dt;
+                if (e.coverState == 0) { wantCrouch = true; if (e.coverT <= 0) { e.coverState = 1; e.coverT = Random.Range(1.2f, 2.2f); } }
+                else if (e.coverT <= 0)
+                {
+                    e.peeks++;
+                    if (e.peeks >= 2 || !e.seen) { e.hasCover = false; e.coverCd = Random.Range(5f, 9f); }
+                    else { e.coverState = 0; e.coverT = Random.Range(1.2f, 2.4f); }
+                }
+            }
+            // 엄폐 중인데 엄폐 지점이 플레이어에게 노출되면 포기
+            if (atCover && e.coverState == 0 && e.crouchK > 0.9f && e.los) { e.hasCover = false; e.coverCd = 3f; }
+            e.crouchK = Mathf.MoveTowards(e.crouchK, wantCrouch ? 1 : 0, dt * 5);
+
+            // ---- 이동 의도 ----
             float mx = 0, mz = 0, spd = T.speed * (1 + 0.03f * (wave - 1));
+            bool viaPath = false;
             e.strafeT -= dt; if (e.strafeT <= 0) { e.strafe *= -1; e.strafeT = Random.Range(1.2f, 3f); }
             e.avoidT -= dt;
             if (e.wander > 0) { e.wander -= dt; mx = e.wx; mz = e.wz; }
-            else if (!e.los || dist > T.maxPref) { mx = dx; mz = dz; }
+            else if (e.hasCover && !atCover) { var d = PathDir(e, e.cover.x, e.cover.y); mx = d.x; mz = d.y; viaPath = true; spd *= 1.15f; }
+            else if (atCover) { mx = mz = 0; }
+            else if (!e.los)
+            {
+                // 보이지 않으면 길찾기로 엄폐물을 돌아서 마지막으로 본 곳(또는 플레이어)으로
+                var goal = e.seen && e.sinceSeen < 8 ? e.lastSeen : new Vector2(px, pz);
+                if (Vector2.Distance(goal, new Vector2(e.x, e.z)) < 1.5f) goal = new Vector2(px, pz);
+                var d = PathDir(e, goal.x, goal.y); mx = d.x; mz = d.y; viaPath = true;
+            }
+            else if (dist > T.maxPref) { var d = PathDir(e, px, pz); mx = d.x; mz = d.y; viaPath = true; }
             else if (dist < T.minPref) { mx = -dx; mz = -dz; spd *= 0.8f; }
             else if (e.type == "sniper") { mx = mz = 0; }
             else
@@ -193,35 +242,47 @@ namespace FpsStrike
                 if (e.type == "heavy") { mx += dx * 0.6f; mz += dz * 0.6f; }
             }
             if (e.type == "sniper" && e.aimT >= 0) { mx = mz = 0; }
+            if (e.hitReact > 0) spd *= 0.35f; // 맞는 순간 잠깐 멈칫
             foreach (var o in enemies)
             {
                 if (o == e || !o.alive) continue;
                 float sx = e.x - o.x, sz = e.z - o.z, d = Mathf.Sqrt(sx * sx + sz * sz);
-                if (d < 1.2f && d > 0.001f) { mx += sx / d * 0.8f; mz += sz / d * 0.8f; }
+                if (d < 1.2f && d > 0.001f) { mx += sx / d * 0.6f; mz += sz / d * 0.6f; }
             }
             float ml = Mathf.Sqrt(mx * mx + mz * mz);
             bool moving = false;
             if (ml > 0.05f)
             {
                 mx /= ml; mz /= ml;
-                var st = Steer(e, mx, mz); mx = st.x; mz = st.y;
+                if (!viaPath) { var st = Steer(e, mx, mz); mx = st.x; mz = st.y; }
                 float nx = e.x + mx * spd * dt, nz = e.z + mz * spd * dt;
                 PushOut(ref nx, ref nz, 0.42f * e.s, 0, 1.8f * e.s, 0.3f);
                 float moved = Mathf.Sqrt((nx - e.x) * (nx - e.x) + (nz - e.z) * (nz - e.z));
                 e.x = nx; e.z = nz;
                 moving = moved > 0.2f * spd * dt;
                 e.stuckT = moved < 0.25f * spd * dt ? e.stuckT + dt : Mathf.Max(0, e.stuckT - dt);
-                if (e.stuckT > 0.8f) { e.stuckT = 0; float a = Random.Range(0, Mathf.PI * 2); e.wx = Mathf.Cos(a); e.wz = Mathf.Sin(a); e.wander = Random.Range(0.6f, 1.2f); }
+                if (e.stuckT > 0.8f) { e.stuckT = 0; float a = Random.Range(0, Mathf.PI * 2); e.wx = Mathf.Cos(a); e.wz = Mathf.Sin(a); e.wander = Random.Range(0.4f, 0.8f); e.pathT = 0; }
             }
+            ApplyKnock(e, false);
 
-            // 방향
-            float fy = (e.los || (e.seen && dist < 12)) ? Mathf.Atan2(dx, dz) : (ml > 0.05f ? Mathf.Atan2(mx, mz) : e.yaw);
+            // ---- 방향과 자세 ----
+            float fy = (e.los || (e.seen && dist < 12) || atCover) ? Mathf.Atan2(dx, dz) : (ml > 0.05f ? Mathf.Atan2(mx, mz) : e.yaw);
             e.yaw += Mathf.DeltaAngle(e.yaw * Mathf.Rad2Deg, fy * Mathf.Rad2Deg) * Mathf.Deg2Rad * Mathf.Min(1, dt * 8);
             e.go.transform.position = new Vector3(e.x, 0, e.z);
             e.go.transform.rotation = Quaternion.Euler(0, e.yaw * Mathf.Rad2Deg, 0);
             if (moving) e.walk += dt * spd * 2.4f; else e.walk *= 0.85f;
-            float sw = Mathf.Sin(e.walk) * 34f * (moving ? 1 : 0.1f);
-            e.legL.localRotation = Quaternion.Euler(sw, 0, 0); e.legR.localRotation = Quaternion.Euler(-sw, 0, 0);
+            float sw = Mathf.Sin(e.walk) * 34f * (moving ? 1 : 0.1f) * (1 - e.crouchK);
+            float kneel = -72f * e.crouchK;
+            e.legL.localRotation = Quaternion.Euler(sw + kneel, 0, 0); e.legR.localRotation = Quaternion.Euler(-sw + kneel * 0.6f, 0, 0);
+            // 맞으면 몸이 뒤로 젖혀짐
+            if (e.hitReact > 0) e.hitReact -= dt;
+            float hr = Mathf.Max(0, e.hitReact / 0.2f);
+            var tiltAxis = Vector3.Cross(Vector3.up, e.hitDirLocal); if (tiltAxis.sqrMagnitude < 0.01f) tiltAxis = Vector3.right;
+            e.root.localRotation = Quaternion.AngleAxis(16f * hr * hr, tiltAxis.normalized);
+            e.root.localPosition = new Vector3(0, -0.42f * e.crouchK, 0);
+
+            if (e.armThrow > 0) e.armThrow -= dt;
+            e.armR.localRotation = Quaternion.Euler(-74f - 100f * Mathf.Max(0, e.armThrow / 0.4f), 0, 0);
 
             if (e.flash > 0)
             {
@@ -229,9 +290,18 @@ namespace FpsStrike
                 for (int i = 0; i < e.mats.Length; i++) e.mats[i].color = Color.Lerp(e.baseCols[i], Color.white, v * 0.8f);
             }
 
-            // 사격
+            // ---- 수류탄: 플레이어가 숨어 있으면 마지막으로 본 곳에 던짐 ----
+            if (e.type == "assault" && wave >= 2 && !e.los && e.seen && e.sinceSeen > 0.8f && e.sinceSeen < 6 && e.nadeCd <= 0 && EnemyNadeCount() < 2)
+            {
+                float dn = Vector2.Distance(e.lastSeen, new Vector2(e.x, e.z));
+                if (dn > 7 && dn < 22) { EnemyThrowNade(e); e.nadeCd = Random.Range(9f, 15f); }
+                else e.nadeCd = 1.5f;
+            }
+
+            // ---- 사격 ----
             if (e.react > 0) e.react -= dt;
             e.cd -= dt;
+            bool canShoot = e.crouchK < 0.3f;
             if (e.type == "sniper")
             {
                 if (e.aimT >= 0)
@@ -242,23 +312,49 @@ namespace FpsStrike
                     e.laser.SetPosition(1, new Vector3(px + Mathf.Sin(gameTime * 13) * 0.15f, ChestY + 0.2f, pz));
                     e.laser.enabled = true;
                     var c = laserMat.color; c.a = 0.35f + 0.5f * (1 - e.aimT / 1.4f); laserMat.color = c;
-                    if (!e.los) { e.aimT = -1; e.laser.enabled = false; e.cd = 1; }
+                    if (!e.los || !canShoot) { e.aimT = -1; e.laser.enabled = false; e.cd = 1; }
                     else if (e.aimT < 0) { e.laser.enabled = false; EnemyFire(e, dist); e.cd = Random.Range(T.cdMin, T.cdMax); }
                 }
-                else if (e.los && dist <= T.range && e.cd <= 0 && e.react <= 0) { e.aimT = 1.4f; Sound.Play("pin", 0.6f, RelPan(e.x, e.z)); }
+                else if (e.los && canShoot && dist <= T.range && e.cd <= 0 && e.react <= 0) { e.aimT = 1.4f; Sound.Play("pin", 0.6f, RelPan(e.x, e.z)); }
                 return;
             }
             if (e.burstN > 0)
             {
                 e.burstT -= dt;
-                if (e.burstT <= 0) { e.burstN--; e.burstT = T.interval; if (e.los) EnemyFire(e, dist); else e.burstN = 0; }
+                if (e.burstT <= 0) { e.burstN--; e.burstT = T.interval; if (e.los && canShoot) EnemyFire(e, dist); else e.burstN = 0; }
             }
-            else if (e.los && dist <= T.range && e.cd <= 0 && e.react <= 0)
+            else if (e.los && canShoot && dist <= T.range && e.cd <= 0 && e.react <= 0)
             {
                 e.burstN = T.burst; e.burstT = 0;
                 e.cd = Random.Range(T.cdMin, T.cdMax) * (1 - Mathf.Min(0.35f, 0.03f * (wave - 1)));
             }
         }
+
+        Vector2 PathDir(Enemy e, float tx, float tz)
+        {
+            var here = new Vector2(e.x, e.z);
+            if (e.pathT <= 0 || e.path.Count == 0 || Vector2.Distance(e.pathGoal, new Vector2(tx, tz)) > 2.5f)
+            {
+                if (!FindPath(e.x, e.z, tx, tz, e.path)) { e.path.Clear(); }
+                e.pathIdx = 0; e.pathT = Random.Range(0.6f, 1.1f); e.pathGoal = new Vector2(tx, tz);
+            }
+            while (e.pathIdx < e.path.Count && Vector2.Distance(here, e.path[e.pathIdx]) < 0.6f) e.pathIdx++;
+            Vector2 tgt = e.pathIdx < e.path.Count ? e.path[e.pathIdx] : new Vector2(tx, tz);
+            var d = tgt - here;
+            return d.sqrMagnitude > 1e-4f ? d.normalized : Vector2.zero;
+        }
+
+        void ApplyKnock(Enemy e, bool dead)
+        {
+            if (e.knock.sqrMagnitude < 0.0004f) return;
+            float nx = e.x + e.knock.x * dt, nz = e.z + e.knock.y * dt;
+            PushOut(ref nx, ref nz, 0.42f * e.s, 0, 1.8f * e.s, 0.3f);
+            e.x = nx; e.z = nz;
+            e.knock *= Mathf.Max(0, 1 - dt * (dead ? 4f : 9f));
+            if (dead) e.go.transform.position = new Vector3(e.x, e.go.transform.position.y, e.z);
+        }
+
+        int EnemyNadeCount() { int n = 0; foreach (var g in grenades) if (g.enemy) n++; return n; }
 
         void EnemyFire(Enemy e, float dist)
         {
@@ -291,11 +387,27 @@ namespace FpsStrike
             }
         }
 
-        bool DamageEnemy(Enemy e, float d, bool head)
+        /// <summary>피해를 줍니다. dir = 맞은 방향(월드, 수평), force = 밀려나는 세기.</summary>
+        bool DamageEnemy(Enemy e, float d, bool head, Vector3 dir = default, float force = 1.5f)
         {
             if (!e.alive) return false;
             e.hp -= d; e.flash = 0.1f; e.seen = true; e.react = Mathf.Min(e.react, 0.25f);
-            if (e.hp <= 0) { KillEnemy(e, head); return true; }
+            e.recentDmg += d;
+            dir.y = 0;
+            if (dir.sqrMagnitude < 1e-4f) dir = new Vector3(e.x - px, 0, e.z - pz);
+            dir.Normalize();
+            var local = Quaternion.Euler(0, -e.yaw * Mathf.Rad2Deg, 0) * dir;
+            e.hitDirLocal = local; e.hitReact = 0.2f;
+            e.knock += new Vector2(dir.x, dir.z) * force / e.s;
+            SpawnDamageNumber(new Vector3(e.x, (head ? 1.9f : 1.5f) * e.s, e.z), d, head);
+            if (e.hp <= 0)
+            {
+                e.fallDirLocal = local;
+                e.knock += new Vector2(dir.x, dir.z) * force * 1.5f / e.s;
+                KillEnemy(e, head);
+                if (head && e.helmet != null) PopHelmet(e, dir);
+                return true;
+            }
             return false;
         }
 

@@ -96,9 +96,10 @@ namespace FpsStrike
             }
             if (Object.FindFirstObjectByType<AudioListener>() == null) host.AddComponent<AudioListener>();
 
-            Add("rifle", 3, () => { var o = Buf(0.22f); Noise(o, 0, 0.18f, 2400, 0.8f, 0.9f); Tone(o, 0, 160, 45, 0.12f, 0.7f, 't'); return o; });
-            Add("pistol", 2, () => { var o = Buf(0.16f); Noise(o, 0, 0.14f, 3000, 0.9f, 0.7f); Tone(o, 0, 220, 60, 0.09f, 0.5f, 't'); return o; });
-            Add("shotgun", 2, () => { var o = Buf(0.5f); Noise(o, 0, 0.45f, 1400, 0.6f, 1f, false, 0.35f); Tone(o, 0, 110, 35, 0.25f, 0.9f, 't'); return o; });
+            // 총소리: 날카로운 파열음 + 몸통 + 낮은 울림 + 긴 꼬리(메아리)를 겹쳐 묵직하게
+            Add("rifle", 3, () => { var o = Buf(0.6f); Noise(o, 0, 0.05f, 3200, 0.8f, 0.9f, true); Noise(o, 0, 0.2f, 1500, 0.7f, 1f); Tone(o, 0, 120, 38, 0.18f, 0.9f); Noise(o, 0.03f, 0.55f, 450, 0.6f, 0.25f, false, 0.5f); return o; });
+            Add("pistol", 2, () => { var o = Buf(0.45f); Noise(o, 0, 0.04f, 3800, 0.9f, 0.8f, true); Noise(o, 0, 0.14f, 2000, 0.8f, 0.8f); Tone(o, 0, 180, 55, 0.12f, 0.6f); Noise(o, 0.02f, 0.4f, 600, 0.6f, 0.18f, false, 0.38f); return o; });
+            Add("shotgun", 2, () => { var o = Buf(0.9f); Noise(o, 0, 0.07f, 2400, 0.7f, 1f, true); Noise(o, 0, 0.45f, 900, 0.6f, 1f, false, 0.35f); Tone(o, 0, 85, 28, 0.32f, 1f); Noise(o, 0.05f, 0.85f, 350, 0.6f, 0.35f, false, 0.8f); Tone(o, 0.45f, 700, 500, 0.05f, 0.2f, 'q'); Tone(o, 0.6f, 500, 400, 0.06f, 0.2f, 'q'); return o; });
             Add("empty", 1, () => { var o = Buf(0.05f); Tone(o, 0, 1800, 1500, 0.03f, 0.25f, 'q'); return o; });
             Add("reload", 1, () => { var o = Buf(1f); Tone(o, 0, 900, 700, 0.04f, 0.25f, 'q'); Tone(o, 0.35f, 600, 500, 0.05f, 0.25f, 'q'); Tone(o, 0.9f, 1300, 1200, 0.04f, 0.25f, 'q'); return o; });
             Add("hit", 1, () => { var o = Buf(0.06f); Tone(o, 0, 1600, 1400, 0.05f, 0.3f); return o; });
@@ -112,6 +113,7 @@ namespace FpsStrike
             Add("pickup", 1, () => { var o = Buf(0.2f); Tone(o, 0, 600, 900, 0.08f, 0.3f, 't'); Tone(o, 0.07f, 900, 1300, 0.1f, 0.3f, 't'); return o; });
             Add("wave", 1, () => { var o = Buf(0.6f); Tone(o, 0, 330, 330, 0.25f, 0.3f, 'q'); Tone(o, 0.22f, 495, 495, 0.35f, 0.3f, 'q'); return o; });
             Add("step", 3, () => { var o = Buf(0.07f); Noise(o, 0, 0.06f, 500, 1, 0.5f); return o; });
+            Add("shell", 3, () => { var o = Buf(0.12f); Tone(o, 0, 4200 + (float)rng.NextDouble() * 900, 3800, 0.09f, 0.35f); Tone(o, 0.04f, 3100, 3000, 0.06f, 0.2f); return o; });
             Add("pin", 1, () => { var o = Buf(0.05f); Tone(o, 0, 2400, 2600, 0.04f, 0.2f, 'q'); return o; });
         }
 

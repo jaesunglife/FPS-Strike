@@ -111,6 +111,7 @@ namespace FpsStrike
                 b.l.intensity = Mathf.Max(0, 6 * (1 - k));
                 if (k >= 1) { Destroy(b.go); Destroy(b.m); Destroy(b.l.gameObject); blasts.RemoveAt(i); }
             }
+            UpdateDebris();
             for (int i = 0; i < flames.Count; i++)
             {
                 float f = 1 + Mathf.Sin(Time.time * 9 + i * 1.7f) * 0.12f;
@@ -188,6 +189,118 @@ namespace FpsStrike
                 }
                 if (take) Sound.Play("pickup", 0.7f);
                 if (take || p.life <= 0) { Destroy(p.go); Destroy(p.ring); pickups.RemoveAt(i); }
+            }
+        }
+    }
+}
+
+namespace FpsStrike
+{
+    /// <summary>타격감 효과: 총알 자국, 탄피, 날아가는 헬멧, 피해 숫자.</summary>
+    public partial class Game
+    {
+        // ---------- 총알 자국 ----------
+        GameObject[] holes; int holeIdx; Material holeMat;
+
+        void BulletHole(Vector3 p, Vector3 dir, int hitKind)
+        {
+            if (holes == null)
+            {
+                holes = new GameObject[120];
+                holeMat = Gfx.Sprite(new Color(0.08f, 0.07f, 0.06f, 0.85f), Gfx.Circle(32, Color.white, false));
+            }
+            Vector3 n = Vector3.up;
+            if (hitKind == 1)
+            {
+                // 맞은 상자의 어느 면인지: 맞은 점에 가장 가까운 면
+                float best = float.MaxValue;
+                foreach (var b in boxes)
+                {
+                    if (p.x < b.x0 - 0.02f || p.x > b.x1 + 0.02f || p.y < b.y0 - 0.02f || p.y > b.y1 + 0.02f || p.z < b.z0 - 0.02f || p.z > b.z1 + 0.02f) continue;
+                    void Try(float d, Vector3 nn) { d = Mathf.Abs(d); if (d < best) { best = d; n = nn; } }
+                    Try(p.x - b.x0, Vector3.left); Try(b.x1 - p.x, Vector3.right);
+                    Try(p.y - b.y0, Vector3.down); Try(b.y1 - p.y, Vector3.up);
+                    Try(p.z - b.z0, Vector3.back); Try(b.z1 - p.z, Vector3.forward);
+                }
+                if (Vector3.Dot(n, dir) > 0) n = -n;
+            }
+            var go = holes[holeIdx];
+            if (go == null) { go = Gfx.Obj("Hole", Gfx.Quad, holeMat, null, Vector3.zero, Vector3.one, false); holes[holeIdx] = go; }
+            holeIdx = (holeIdx + 1) % holes.Length;
+            go.transform.position = p + n * 0.012f;
+            go.transform.rotation = Quaternion.LookRotation(-n) * Quaternion.Euler(0, 0, Random.Range(0f, 360f));
+            go.transform.localScale = Vector3.one * Random.Range(0.08f, 0.13f);
+        }
+
+        // ---------- 탄피, 헬멧 같은 튕기는 조각 ----------
+        class Debris { public Transform t; public Vector3 v, spin; public float life; public bool shell, tinked; }
+        readonly List<Debris> debris = new List<Debris>();
+        Material brassMat, redShellMat;
+
+        void EjectShell(bool shotgun)
+        {
+            if (brassMat == null) { brassMat = Gfx.Lit(new Color(0.85f, 0.65f, 0.25f), null, 0.6f); redShellMat = Gfx.Lit(new Color(0.7f, 0.12f, 0.1f)); }
+            var size = shotgun ? new Vector3(0.022f, 0.022f, 0.06f) : new Vector3(0.012f, 0.012f, 0.032f);
+            var pos = camT.position + camT.right * 0.2f + camT.forward * 0.35f - camT.up * 0.12f;
+            var go = Gfx.Obj("Shell", Gfx.Cube, shotgun ? redShellMat : brassMat, null, pos, size, false);
+            var v = camT.right * Random.Range(2f, 3.2f) + camT.up * Random.Range(1.5f, 2.6f) + camT.forward * Random.Range(-0.4f, 0.3f) + new Vector3(vx, 0, vz);
+            debris.Add(new Debris { t = go.transform, v = v, spin = Random.insideUnitSphere * 900f, life = 4f, shell = true });
+            if (debris.Count > 60) { Destroy(debris[0].t.gameObject); debris.RemoveAt(0); }
+        }
+
+        void PopHelmet(Enemy e, Vector3 dir)
+        {
+            var h = e.helmet; e.helmet = null;
+            var wp = h.position; var wr = h.rotation; var ws = h.lossyScale;
+            h.SetParent(null, true);
+            h.position = wp; h.rotation = wr; h.localScale = ws;
+            debris.Add(new Debris { t = h, v = dir * 3.5f + Vector3.up * 4.5f, spin = Random.insideUnitSphere * 720f, life = 5f });
+        }
+
+        void UpdateDebris()
+        {
+            for (int i = debris.Count - 1; i >= 0; i--)
+            {
+                var d = debris[i];
+                if (d.t == null) { debris.RemoveAt(i); continue; }
+                d.life -= dt;
+                d.v.y -= 20f * dt;
+                var p = d.t.position + d.v * dt;
+                float gy = GroundAt(p.x, p.z, 0.02f, d.t.position.y, 0.02f);
+                if (p.y < gy + 0.02f)
+                {
+                    p.y = gy + 0.02f;
+                    if (d.v.y < -1.5f && d.shell && !d.tinked) { d.tinked = true; float dd = Vector3.Distance(p, camT.position); if (dd < 8) Sound.Play("shell", 0.35f / (1 + dd * 0.3f)); }
+                    d.v.y *= -0.35f; d.v.x *= 0.6f; d.v.z *= 0.6f; d.spin *= 0.5f;
+                }
+                d.t.position = p;
+                d.t.Rotate(d.spin * dt, Space.World);
+                if (d.life <= 0) { Destroy(d.t.gameObject); debris.RemoveAt(i); }
+            }
+        }
+
+        // ---------- 피해 숫자 ----------
+        class DmgNum { public Vector3 p; public string txt; public float t; public bool head; public float ox; }
+        readonly List<DmgNum> dmgNums = new List<DmgNum>();
+
+        void SpawnDamageNumber(Vector3 p, float d, bool head)
+        {
+            // 같은 적에게 같은 프레임에 들어간 산탄은 하나로 합쳐 보입니다
+            dmgNums.Add(new DmgNum { p = p, txt = Mathf.RoundToInt(d).ToString(), t = 0.8f, head = head, ox = Random.Range(-14f, 14f) });
+            if (dmgNums.Count > 24) dmgNums.RemoveAt(0);
+        }
+
+        void DrawDamageNumbers(float u, float hdt)
+        {
+            for (int i = dmgNums.Count - 1; i >= 0; i--)
+            {
+                var n = dmgNums[i]; n.t -= hdt;
+                if (n.t <= 0) { dmgNums.RemoveAt(i); continue; }
+                var sp = cam.WorldToScreenPoint(n.p + Vector3.up * (0.8f - n.t) * 0.9f);
+                if (sp.z < 0.1f) continue;
+                float a = Mathf.Clamp01(n.t / 0.35f);
+                var r = new Rect(sp.x - 40 * u + n.ox * u, Screen.height - sp.y - 14 * u, 80 * u, 28 * u);
+                Txt(r, n.txt, n.head ? stMid : stSmall, TextAnchor.MiddleCenter, n.head ? new Color(1f, 0.35f, 0.25f, a) : new Color(1f, 0.92f, 0.7f, a));
             }
         }
     }

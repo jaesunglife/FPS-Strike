@@ -179,8 +179,8 @@ namespace FpsStrike
             p.x += Mathf.Cos(bob * 0.5f) * 0.012f * bobA;
             p.y += Mathf.Abs(Mathf.Sin(bob * 0.5f)) * 0.014f * bobA;
             kick = Mathf.Max(0, kick - dt * 12);
-            p.z -= kick * 0.05f * (ads > 0.5f ? 0.5f : 1);
-            float rx = -kick * 3.4f, rz = 0;   // 각도(도)
+            p.z -= kick * (w.pellets > 1 ? 0.09f : 0.06f) * (ads > 0.5f ? 0.5f : 1);
+            float rx = -kick * (w.pellets > 1 ? 9f : 4.5f), rz = 0;   // 각도(도)
             if (sprinting) { p.x -= 0.05f; p.y -= 0.04f; rz = 20; rx = 8; }
             if (reloadT > 0) { float t = 1 - reloadT / w.rel; float k = Mathf.Sin(Mathf.Min(1, t) * Mathf.PI); p.y -= 0.12f * k; rx += 34 * k; rz += 23 * k; }
             if (switchT > 0) { p.y -= switchT * 0.6f; rx += switchT * 86; }
@@ -215,6 +215,7 @@ namespace FpsStrike
         }
 
         readonly Dictionary<Enemy, Vector2> hitDmg = new Dictionary<Enemy, Vector2>();
+        Vector3 lastShotDir;
 
         void Shoot()
         {
@@ -228,6 +229,9 @@ namespace FpsStrike
             magAmmo[cur]--; fireT = w.interval; shots++;
             Sound.Play(w.snd, 0.85f);
             flashT = 0.05f; kick = 1;
+            shake = Mathf.Min(0.6f, shake + (w.pellets > 1 ? 0.28f : cur == 1 ? 0.06f : 0.08f));
+            cam.fieldOfView += w.pellets > 1 ? 2.5f : 1.0f;
+            EjectShell(w.pellets > 1);
             recoilP += w.recoil * (ads > 0.5f ? 0.6f : 1) * Random.Range(0.8f, 1.2f);
             recoilY += Random.Range(-1f, 1f) * w.recoil * 0.4f;
 
@@ -260,6 +264,7 @@ namespace FpsStrike
                     if (tb < best) { best = tb; be = e; bh = false; }
                 }
                 var hp = o + dir * best;
+                lastShotDir = dir;
                 if (w.pellets == 1 || p < 3) Tracer(tip, hp, new Color(1f, 0.91f, 0.69f), 0.05f);
                 if (be != null)
                 {
@@ -272,11 +277,13 @@ namespace FpsStrike
                 }
                 else if (wHit != 0)
                 {
+                    BulletHole(hp, dir, wHit);
                     Emit(hp, 6, new Color(1f, 0.82f, 0.5f), 3f, 1f, 0.25f, true);
                     Emit(hp, 4, wHit == 2 ? new Color(0.69f, 0.54f, 0.38f) : new Color(0.54f, 0.5f, 0.44f), 1.2f, 1.2f, 0.6f, false);
                 }
             }
-            foreach (var kv in hitDmg) if (DamageEnemy(kv.Key, kv.Value.x, kv.Value.y > 0)) killed = true;
+            float force = cur == 1 ? 1.6f : 1.3f;
+            foreach (var kv in hitDmg) if (DamageEnemy(kv.Key, kv.Value.x, kv.Value.y > 0, fwd, w.pellets > 1 ? 0.45f * kv.Value.x / w.dmg : force)) killed = true;
             if (anyHit) { hits++; HitMarker(anyHead, killed); }
             spreadAdd = Mathf.Min(0.05f, spreadAdd + (w.auto ? 0.006f : 0.012f));
             foreach (var e in enemies) if (e.alive && Mathf.Abs(e.x - px) + Mathf.Abs(e.z - pz) < 45) e.seen = true;
@@ -310,7 +317,7 @@ namespace FpsStrike
         }
 
         // ---------- 수류탄 ----------
-        class Nade { public GameObject go; public Vector3 p, v; public float t; }
+        class Nade { public GameObject go, ring; public Vector3 p, v; public float t; public bool enemy; }
         readonly List<Nade> grenades = new List<Nade>();
         Material nadeMat;
 
@@ -326,6 +333,25 @@ namespace FpsStrike
             grenades.Add(n);
             Sound.Play("pin", 0.7f);
             kick = Mathf.Max(kick, 0.3f);
+        }
+
+        Material nadeRingMat;
+
+        void EnemyThrowNade(Enemy e)
+        {
+            if (nadeMat == null) nadeMat = Gfx.Lit(new Color(0.24f, 0.29f, 0.16f));
+            if (nadeRingMat == null) nadeRingMat = Gfx.Sprite(new Color(1f, 0.15f, 0.1f, 0.35f));
+            var from = new Vector3(e.x, 1.6f * e.s, e.z);
+            var to = new Vector3(e.lastSeen.x + Random.Range(-1.5f, 1.5f), 0.2f, e.lastSeen.y + Random.Range(-1.5f, 1.5f));
+            float dist = Vector2.Distance(new Vector2(from.x, from.z), new Vector2(to.x, to.z));
+            float T = Mathf.Clamp(dist / 11f, 0.8f, 1.7f);
+            const float g = 20f;
+            var v = new Vector3((to.x - from.x) / T, (to.y - from.y + 0.5f * g * T * T) / T, (to.z - from.z) / T);
+            var go = Gfx.Obj("EnemyGrenade", Gfx.Sphere, nadeMat, null, from, Vector3.one * 0.18f);
+            var ring = Gfx.Obj("NadeWarn", Gfx.Cylinder, nadeRingMat, null, to, new Vector3(13f, 0.005f, 13f), false);
+            grenades.Add(new Nade { go = go, ring = ring, p = from, v = v, t = T + 1.1f, enemy = true });
+            Sound.Play("pin", 0.8f, RelPan(e.x, e.z));
+            e.armThrow = 0.4f;
         }
 
         void UpdateNades()
@@ -353,11 +379,18 @@ namespace FpsStrike
                 n.p = np;
                 n.go.transform.position = np;
                 n.go.transform.Rotate(dt * 460, 0, 0);
-                if (n.t <= 0) { Explode(n.p); Destroy(n.go); grenades.RemoveAt(i); }
+                if (n.ring != null)
+                {
+                    float gy = GroundAt(np.x, np.z, 0.1f, np.y, 0.05f);
+                    n.ring.transform.position = new Vector3(np.x, gy + 0.03f, np.z);
+                    float pulse = 1 + Mathf.Sin(gameTime * 14) * 0.08f;
+                    n.ring.transform.localScale = new Vector3(13f * pulse, 0.005f, 13f * pulse);
+                }
+                if (n.t <= 0) { Explode(n.p, n.enemy); Destroy(n.go); if (n.ring != null) Destroy(n.ring); grenades.RemoveAt(i); }
             }
         }
 
-        void Explode(Vector3 c)
+        void Explode(Vector3 c, bool byEnemy = false)
         {
             const float R = 6.5f;
             Blast(c + Vector3.up * 0.3f, 2.6f);
@@ -371,10 +404,14 @@ namespace FpsStrike
                 if (!e.alive) continue;
                 float de = Vector2.Distance(new Vector2(e.x, e.z), new Vector2(c.x, c.z));
                 if (de < R && ClearLine(c + Vector3.up * 0.4f, new Vector3(e.x, 1f * e.s, e.z)))
-                    if (!DamageEnemy(e, 180 * (1 - de / R) + 40, false)) HitMarker(false, false);
+                    {
+                        float ed = (180 * (1 - de / R) + 40) * (byEnemy ? 0.4f : 1f);
+                        var pushDir = new Vector3(e.x - c.x, 0, e.z - c.z);
+                        if (!DamageEnemy(e, ed, false, pushDir, 7f * (1 - de / R) + 2) && !byEnemy) HitMarker(false, false);
+                    }
             }
             float dp = Vector3.Distance(new Vector3(px, py + 1, pz), c);
-            if (dp < R && ClearLine(c + Vector3.up * 0.4f, new Vector3(px, ChestY, pz))) DamagePlayer(Mathf.Round(70 * (1 - dp / R)), c.x, c.z);
+            if (dp < R && ClearLine(c + Vector3.up * 0.4f, new Vector3(px, ChestY, pz))) DamagePlayer(Mathf.Round((byEnemy ? 65 : 70) * (1 - dp / R) + (byEnemy ? 8 : 0)), c.x, c.z);
         }
     }
 }

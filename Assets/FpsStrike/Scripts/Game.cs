@@ -35,6 +35,7 @@ namespace FpsStrike
             Gfx.Init();
             SetupCameras();
             BuildWorld();
+            BuildNav();
             BuildFx();
             BuildWeapons();
             Sound.Init(gameObject);
@@ -216,8 +217,12 @@ namespace FpsStrike
             enemies.Clear();
             foreach (var p in pickups) { Destroy(p.go); Destroy(p.ring); }
             pickups.Clear();
-            foreach (var n in grenades) Destroy(n.go);
+            foreach (var n in grenades) { Destroy(n.go); if (n.ring != null) Destroy(n.ring); }
             grenades.Clear();
+            foreach (var d in debris) if (d.t != null) Destroy(d.t.gameObject);
+            debris.Clear();
+            dmgNums.Clear();
+            if (holes != null) foreach (var h in holes) if (h != null) h.transform.localScale = Vector3.zero;
         }
 
         // ---------------- 디버그 (에디터 콘솔/테스트용) ----------------
