@@ -324,7 +324,7 @@ namespace FpsStrike
             }
             y += 14 * u;
             if (GUI.Button(new Rect(x, y, 180 * u, 50 * u), "다시 출격", stBtn) && overT > 1.5f) StartGame();
-            if (GUI.Button(new Rect(x + 196 * u, y, 120 * u, 50 * u), "메뉴", stBtn)) { ClearWorld(); state = St.Menu; menuTime = 0; }
+            if (GUI.Button(new Rect(x + 196 * u, y, 120 * u, 50 * u), "메뉴", stBtn) && overT > 1.5f) { ClearWorld(); state = St.Menu; menuTime = 0; }
         }
     }
 }

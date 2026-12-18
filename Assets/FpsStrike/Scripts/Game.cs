@@ -71,6 +71,7 @@ namespace FpsStrike
         {
             dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             Controls.Read();
+            AutoTestTick();
 
             switch (state)
             {
@@ -157,7 +158,7 @@ namespace FpsStrike
 
         void OnApplicationFocus(bool focus)
         {
-            if (!focus && state == St.Play) PauseGame();
+            if (!focus && state == St.Play && !autoTest) PauseGame();
         }
 
         // ---------------- 웨이브 ----------------
