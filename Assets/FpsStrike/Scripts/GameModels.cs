@@ -55,8 +55,8 @@ namespace FpsStrike
             for (int i = 0; i < 4; i++) P(h, new Vector3(0.05f, 0.016f, 0.018f), new Vector3(-0.004f * sx, 0.026f - i * 0.018f, 0.038f), mGlove, 0, 0, 0);
             P(h, new Vector3(0.016f, 0.016f, 0.05f), new Vector3(-0.012f * sx, 0.03f, 0.015f), mGlove, 0, 20 * sx, 0);
             // 팔뚝과 소매
-            var fa = Gfx.Obj("forearm", Gfx.Capsule, mSleeve, h, new Vector3(0.03f * sx, -0.01f, -0.17f), new Vector3(0.075f, 0.14f, 0.075f), false);
-            fa.transform.localRotation = Quaternion.Euler(90, 0, 0);
+            var fa = Gfx.Obj("forearm", Gfx.Capsule, mSleeve, h, new Vector3(0.03f * sx, -0.04f, -0.17f), new Vector3(0.062f, 0.14f, 0.062f), false);
+            fa.transform.localRotation = Quaternion.Euler(68, 0, 0);   // 팔뚝이 아래로 빠져 정조준 시야를 덜 가림
             P(h, new Vector3(0.07f, 0.06f, 0.03f), new Vector3(0.026f * sx, -0.005f, -0.035f), mGlove); // 장갑 손목
         }
 
@@ -139,11 +139,11 @@ namespace FpsStrike
         GameObject BuildPistol(Weapon w)
         {
             var g = NewModel("Pistol"); var t = g.transform;
-            w.tip = new Vector3(0, 0.018f, 0.165f); w.sightY = 0.041f; w.sightZ = 0.0f; w.adsZ = 0.3f;
+            w.tip = new Vector3(0, 0.018f, 0.165f); w.sightY = 0.058f; w.sightZ = 0.0f; w.adsZ = 0.42f;   // 높은 가늠자: 슬라이드가 조준점 아래로 내려가 적을 덜 가림
             var ov = TryOverride("Pistol", t, out var mz, out var st);
             if (ov != null) { ApplyOverride(w, ov, mz, st); Hand(t, new Vector3(0, -0.06f, -0.01f), 15, 0, false); return Finish(g); }
             var M = mGunMetal; var Pl = mGunPolymer;
-            P(t, new Vector3(0.029f, 0.032f, 0.185f), new Vector3(0, 0.018f, 0.07f), M);                 // 슬라이드
+            P(t, new Vector3(0.025f, 0.032f, 0.185f), new Vector3(0, 0.018f, 0.07f), M);                 // 슬라이드
             for (int i = 0; i < 6; i++) P(t, new Vector3(0.031f, 0.022f, 0.003f), new Vector3(0, 0.016f, -0.012f + i * 0.007f), mGunRubber); // 후퇴 홈
             P(t, new Vector3(0.002f, 0.012f, 0.03f), new Vector3(0.015f, 0.024f, 0.09f), mGunRubber);   // 배출구
             Cyl(t, 0.006f, 0.01f, new Vector3(0, 0.018f, 0.163f), mGunRubber);                            // 총구
@@ -153,10 +153,10 @@ namespace FpsStrike
             P(t, new Vector3(0.007f, 0.005f, 0.05f), new Vector3(0, -0.03f, 0.045f), Pl);                // 방아쇠울
             P(t, new Vector3(0.005f, 0.018f, 0.005f), new Vector3(0, -0.022f, 0.04f), M, 10);
             // 가늠자(가운데가 파인 두 기둥)와 가늠쇠
-            P(t, new Vector3(0.008f, 0.008f, 0.008f), new Vector3(0.008f, 0.037f, 0.0f), M);
-            P(t, new Vector3(0.008f, 0.008f, 0.008f), new Vector3(-0.008f, 0.037f, 0.0f), M);
-            P(t, new Vector3(0.004f, 0.009f, 0.005f), new Vector3(0, 0.037f, 0.155f), M);
-            Gfx.Obj("dot", Gfx.Quad, mDot, t, new Vector3(0, 0.04f, 0.152f), Vector3.one * 0.003f, false);
+            P(t, new Vector3(0.008f, 0.024f, 0.008f), new Vector3(0.008f, 0.046f, 0.0f), M);
+            P(t, new Vector3(0.008f, 0.024f, 0.008f), new Vector3(-0.008f, 0.046f, 0.0f), M);
+            P(t, new Vector3(0.004f, 0.024f, 0.005f), new Vector3(0, 0.046f, 0.155f), M);
+            Gfx.Obj("dot", Gfx.Quad, mDot, t, new Vector3(0, 0.055f, 0.152f), Vector3.one * 0.003f, false);
             Hand(t, new Vector3(0, -0.06f, -0.01f), 15, 0, false);
             Hand(t, new Vector3(-0.025f, -0.065f, 0.005f), 15, 25, true);
             return Finish(g);
@@ -166,7 +166,7 @@ namespace FpsStrike
         GameObject BuildShotgun(Weapon w)
         {
             var g = NewModel("Shotgun"); var t = g.transform;
-            w.tip = new Vector3(0, 0.025f, 0.7f); w.sightY = 0.052f; w.sightZ = 0.0f; w.adsZ = 0.28f;
+            w.tip = new Vector3(0, 0.025f, 0.7f); w.sightY = 0.075f; w.sightZ = 0.0f; w.adsZ = 0.34f;   // 높인 조준선: 총몸이 조준점 아래로 내려감
             var ov = TryOverride("Shotgun", t, out var mz, out var st);
             if (ov != null) { ApplyOverride(w, ov, mz, st); Hand(t, new Vector3(0, -0.07f, -0.08f), 18, 0, false); return Finish(g); }
             var M = mGunMetal; var Pl = mGunPolymer;
@@ -176,13 +176,15 @@ namespace FpsStrike
             Cyl(t, 0.011f, 0.4f, new Vector3(0, -0.006f, 0.35f), M);                                      // 튜브 탄창
             var pump = P(t, new Vector3(0.042f, 0.042f, 0.17f), new Vector3(0, -0.004f, 0.3f), Pl);      // 펌프
             for (int i = 0; i < 7; i++) P(t, new Vector3(0.044f, 0.044f, 0.006f), new Vector3(0, -0.004f, 0.23f + i * 0.023f), mGunRubber);
-            P(t, new Vector3(0.012f, 0.012f, 0.012f), new Vector3(0, 0.046f, 0.66f), mGunTan);           // 가늠쇠 구슬
-            Gfx.Obj("bead", Gfx.Quad, mDot, t, new Vector3(0, 0.052f, 0.655f), Vector3.one * 0.005f, false);
-            // 고스트링 가늠자: 뚫린 고리 모양
-            P(t, new Vector3(0.006f, 0.03f, 0.01f), new Vector3(0.014f, 0.05f, 0.0f), M);
-            P(t, new Vector3(0.006f, 0.03f, 0.01f), new Vector3(-0.014f, 0.05f, 0.0f), M);
-            P(t, new Vector3(0.034f, 0.005f, 0.01f), new Vector3(0, 0.067f, 0.0f), M);
-            P(t, new Vector3(0.034f, 0.005f, 0.01f), new Vector3(0, 0.037f, 0.0f), M);
+            P(t, new Vector3(0.006f, 0.03f, 0.008f), new Vector3(0, 0.052f, 0.66f), M);                  // 가늠쇠 기둥
+            P(t, new Vector3(0.01f, 0.01f, 0.01f), new Vector3(0, 0.069f, 0.66f), mGunTan);              // 가늠쇠 구슬
+            Gfx.Obj("bead", Gfx.Quad, mDot, t, new Vector3(0, 0.075f, 0.654f), Vector3.one * 0.005f, false);
+            // 고스트링 가늠자: 리시버 위 받침에 올린 뚫린 고리
+            P(t, new Vector3(0.03f, 0.02f, 0.03f), new Vector3(0, 0.05f, 0.0f), M);
+            P(t, new Vector3(0.006f, 0.03f, 0.01f), new Vector3(0.014f, 0.075f, 0.0f), M);
+            P(t, new Vector3(0.006f, 0.03f, 0.01f), new Vector3(-0.014f, 0.075f, 0.0f), M);
+            P(t, new Vector3(0.034f, 0.005f, 0.01f), new Vector3(0, 0.092f, 0.0f), M);
+            P(t, new Vector3(0.034f, 0.005f, 0.01f), new Vector3(0, 0.061f, 0.0f), M);
             P(t, new Vector3(0.034f, 0.1f, 0.045f), new Vector3(0, -0.06f, -0.11f), Pl, 18);             // 손잡이
             P(t, new Vector3(0.044f, 0.075f, 0.2f), new Vector3(0, -0.01f, -0.24f), Pl, -4);             // 개머리판
             P(t, new Vector3(0.046f, 0.09f, 0.02f), new Vector3(0, -0.017f, -0.345f), mGunRubber, -4);
