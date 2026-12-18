@@ -10,7 +10,7 @@ namespace FpsStrike
     {
         public const int VmLayer = 31;           // 1인칭 총 모델 전용 레이어
         static Material litT, spriteT, unlitT, addT;
-        public static Mesh Cube, Sphere, Cylinder, Quad;
+        public static Mesh Cube, Sphere, Cylinder, Quad, Capsule;
         static System.Random rng = new System.Random(7);
 
         public static void Init()
@@ -23,6 +23,7 @@ namespace FpsStrike
             Sphere = GrabMesh(PrimitiveType.Sphere);
             Cylinder = GrabMesh(PrimitiveType.Cylinder);
             Quad = GrabMesh(PrimitiveType.Quad);
+            Capsule = GrabMesh(PrimitiveType.Capsule);
         }
 
         static Material Load(string res, params string[] shaders)
@@ -58,6 +59,13 @@ namespace FpsStrike
             if (tex != null) m.mainTexture = tex;
             if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", gloss);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+            return m;
+        }
+        /// <summary>금속 재질: 금속성/광택을 올려 총기 강철처럼 보이게 합니다.</summary>
+        public static Material Metal(Color c, float metallic, float gloss)
+        {
+            var m = Lit(c, null, gloss);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
             return m;
         }
         public static Material Unlit(Color c) => new Material(unlitT) { color = c };
@@ -247,6 +255,25 @@ namespace FpsStrike
             Speckle(px, S, S, 2500, 0.15f, 3);
             for (int i = 0; i < 40; i++) { int x = rng.Next(S), y = rng.Next(S); Fill(px, S, x, y, x + rng.Next(2, 10), y + rng.Next(4, 20), Hex(0x783214), 0.25f, S); }
             for (int y = 0; y < S; y += 32) Fill(px, S, 0, y, S, y + 2, Color.black, 0.3f, S);
+            return Done(t, px);
+        }
+
+        /// <summary>세 가지 색 얼룩 위장 무늬.</summary>
+        public static Texture2D Camo(Color a, Color b, Color c, int seed)
+        {
+            int S = 128; var t = NewTex(S, S); var px = new Color[S * S];
+            var r = new System.Random(seed);
+            float ox = r.Next(1000), oy = r.Next(1000);
+            for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+                {
+                    float u = x / (float)S, v = y / (float)S;
+                    // 끊김 없이 반복되도록 주기 함수 조합
+                    float n1 = Mathf.Sin((u * 3 + Mathf.Sin(v * 6.283f * 2 + ox) * 0.25f) * 6.283f) + Mathf.Sin((v * 2 + Mathf.Sin(u * 6.283f * 3 + oy) * 0.2f) * 6.283f);
+                    float n2 = Mathf.Sin((u * 5 + v * 2 + Mathf.Sin(v * 6.283f * 4) * 0.15f) * 6.283f) * Mathf.Sin((v * 4 - u + oy) * 6.283f);
+                    var col = n1 > 0.6f ? b : n2 > 0.35f ? c : a;
+                    float g = (float)r.NextDouble() * 0.06f - 0.03f;
+                    px[y * S + x] = new Color(col.r + g, col.g + g, col.b + g, 1);
+                }
             return Done(t, px);
         }
 
