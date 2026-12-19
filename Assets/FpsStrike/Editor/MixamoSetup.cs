@@ -64,8 +64,9 @@ namespace FpsStrike.EditorTools
                 if (p == charPath) continue;
                 var mi = (ModelImporter)AssetImporter.GetAtPath(p);
                 mi.animationType = ModelImporterAnimationType.Human;
-                mi.avatarSetup = ModelImporterAvatarSetup.CopyFromOther;
-                mi.sourceAvatar = avatar;
+                // 동작 파일마다 자기 뼈대로 아바타를 만듭니다(Mixamo 뼈대는 같아서 Humanoid로 그대로 옮겨짐).
+                // 캐릭터 파일을 참조하지 않으므로, 커다란 캐릭터 FBX를 저장소에 올리지 않아도 됩니다.
+                mi.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
                 SetupClips(mi, p);
                 mi.SaveAndReimport();
             }
@@ -214,6 +215,10 @@ namespace FpsStrike.EditorTools
             var root = new GameObject("Enemy");
             var model = Object.Instantiate(src, root.transform, false);
             model.name = "Model";
+            // 캐릭터 FBX가 크면(텍스처가 들어 있는 Mixamo 캐릭터는 100MB가 넘음, GitHub 한도 100MB)
+            // 메시·재질·텍스처(2048로 줄임)·아바타를 따로 저장해 프리팹이 FBX를 참조하지 않게 합니다.
+            bool baked = new FileInfo(charPath).Length > 40L * 1024 * 1024;
+            if (baked) avatar = Bake(model, charPath, avatar);
             foreach (var c in model.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
             var anim = model.GetComponent<Animator>() ?? model.AddComponent<Animator>();
             anim.avatar = avatar; anim.runtimeAnimatorController = ctrl; anim.applyRootMotion = false;
@@ -234,7 +239,7 @@ namespace FpsStrike.EditorTools
             var hand = FindBone(model.transform, "RightHand");
             if (hand != null) AttachRifle(hand, FindBone(model.transform, "LeftHand"), root.transform, gunMat);
             var head = FindBone(model.transform, "Head");
-            if (head != null) AttachHelmet(head, helmetMat);
+            if (head != null && !baked) AttachHelmet(head, helmetMat);   // 텍스처 캐릭터(군인)는 자기 헬멧이 있음
 
             // 웅크린 자세의 머리·오른손 높이(게임의 눈높이·피격 판정 확인용)
             if (crouch != null && head != null)
@@ -260,6 +265,12 @@ namespace FpsStrike.EditorTools
             }
             PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
             Object.DestroyImmediate(root);
+            if (baked)
+            {
+                bool refs = AssetDatabase.GetDependencies(PrefabPath, true).Contains(charPath);
+                Debug.Log("[FPS Strike] 캐릭터를 " + BakedDir + " 에 따로 저장했습니다. 프리팹이 " + Path.GetFileName(charPath) +
+                          (refs ? " 을 아직 참조합니다(확인 필요)." : " 을 참조하지 않으므로 그 FBX는 저장소에 올리지 않아도 됩니다(.gitignore)."));
+            }
             AssetDatabase.SaveAssets();
 
             var moves = string.Join(", ", clips.Values.OrderBy(c => c.name).Select(c => $"{c.name} {c.averageSpeed.magnitude:0.00}m/s"));
@@ -270,6 +281,95 @@ namespace FpsStrike.EditorTools
                          $"사망 종류 {(dieVar ? string.Join(" / ", dieKinds.Select((c, k) => k + ":" + (c?.name ?? "-"))) : "1")}, 사망 {die?.name ?? "없음"}, 웅크림 {crouch?.name ?? "없음"}, 배율 {scale:0.###})";
             Debug.Log(msg);
             return msg;
+        }
+
+        const string BakedDir = Dir + "/Baked";
+
+        static Avatar Bake(GameObject model, string charPath, Avatar avatar)
+        {
+            EnsureFolder(BakedDir);
+            string texDir = BakedDir + "/Textures";
+            EnsureFolder(texDir);
+            var mi = (ModelImporter)AssetImporter.GetAtPath(charPath);
+            mi.ExtractTextures(texDir);
+            AssetDatabase.Refresh();
+            mi.SaveAndReimport();
+
+            var used = new HashSet<string>();
+            Texture2D Tex(Material src, string prop, bool normal)
+            {
+                if (src == null || !src.HasProperty(prop)) return null;
+                var t = src.GetTexture(prop) as Texture2D;
+                if (t == null) return null;
+                string p = AssetDatabase.GetAssetPath(t);
+                if (!p.StartsWith(texDir)) return t;
+                if (used.Add(p)) Shrink(p, 2048, normal);
+                return AssetDatabase.LoadAssetAtPath<Texture2D>(p);
+            }
+            foreach (var smr in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                var mesh = Object.Instantiate(smr.sharedMesh);
+                string mp = BakedDir + "/" + smr.name + "_mesh.asset";
+                AssetDatabase.DeleteAsset(mp); AssetDatabase.CreateAsset(mesh, mp);
+                smr.sharedMesh = mesh;
+                var mats = smr.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var o = mats[i]; if (o == null) continue;
+                    string matPath = BakedDir + "/" + o.name.Replace("/", "_") + ".mat";
+                    var m = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+                    if (m == null) { m = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(m, matPath); }
+                    // Mixamo 군인 텍스처는 아주 어두워(검은 위장복) 게임 조명에서 실루엣만 보이므로 밝게 곱합니다
+                    var oc = o.HasProperty("_Color") ? o.color : Color.white;
+                    m.color = new Color(oc.r * 1.8f, oc.g * 1.8f, oc.b * 1.8f, 1f);
+                    m.mainTexture = Tex(o, "_MainTex", false);
+                    var n = Tex(o, "_BumpMap", true);
+                    m.SetTexture("_BumpMap", n); if (n != null) m.EnableKeyword("_NORMALMAP"); else m.DisableKeyword("_NORMALMAP");
+                    var em = Tex(o, "_EmissionMap", false);
+                    if (em != null) { m.SetTexture("_EmissionMap", em); m.SetColor("_EmissionColor", Color.white); m.EnableKeyword("_EMISSION"); }
+                    m.SetFloat("_Metallic", 0f); m.SetFloat("_Glossiness", 0.25f);
+                    EditorUtility.SetDirty(m);
+                    mats[i] = m;
+                }
+                smr.sharedMaterials = mats;
+            }
+            // 쓰지 않는 텍스처(Specular, Glossiness 등)는 지움
+            foreach (var g in AssetDatabase.FindAssets("t:Texture2D", new[] { texDir }))
+            {
+                string p = AssetDatabase.GUIDToAssetPath(g);
+                if (!used.Contains(p)) AssetDatabase.DeleteAsset(p);
+            }
+            var av = Object.Instantiate(avatar); av.name = "EnemyAvatar";
+            string ap = BakedDir + "/EnemyAvatar.asset";
+            AssetDatabase.DeleteAsset(ap); AssetDatabase.CreateAsset(av, ap);
+            AssetDatabase.SaveAssets();
+            return av;
+        }
+
+        /// <summary>텍스처 파일을 최대 size로 줄여 다시 저장합니다(원본 PNG에서 읽음).</summary>
+        static void Shrink(string path, int size, bool normal)
+        {
+            var src = new Texture2D(2, 2);
+            src.LoadImage(File.ReadAllBytes(path));
+            if (src.width > size || src.height > size)
+            {
+                float k = (float)size / Mathf.Max(src.width, src.height);
+                int w = Mathf.RoundToInt(src.width * k), h = Mathf.RoundToInt(src.height * k);
+                var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+                Graphics.Blit(src, rt);
+                var prev = RenderTexture.active; RenderTexture.active = rt;
+                var dst = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
+                dst.ReadPixels(new Rect(0, 0, w, h), 0, 0); dst.Apply();
+                RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+                File.WriteAllBytes(path, dst.EncodeToPNG());
+                Object.DestroyImmediate(dst);
+            }
+            Object.DestroyImmediate(src);
+            AssetDatabase.ImportAsset(path);
+            var ti = (TextureImporter)AssetImporter.GetAtPath(path);
+            ti.maxTextureSize = size;
+            if (normal) ti.textureType = TextureImporterType.NormalMap;
+            ti.SaveAndReimport();
         }
 
         /// <summary>몸 기준 이동 속도(x 오른쪽, y 앞). 제자리(In Place)로 받은 동작은 이름(forward/backward/left/right)과 걸음 종류로 정합니다.</summary>

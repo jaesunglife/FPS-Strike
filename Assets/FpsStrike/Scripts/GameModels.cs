@@ -252,7 +252,11 @@ namespace FpsStrike
                     for (int i = 0; i < rig.mats.Length; i++)
                         if (rig.mats[i].HasProperty("_Color") && rig.mats[i].name.IndexOf("Gun", System.StringComparison.OrdinalIgnoreCase) < 0)
                         {
-                            var c = Color.Lerp(rig.cols[i], T.color, 0.55f); c.a = rig.cols[i].a;
+                            // 텍스처가 있는 캐릭터(군인)는 텍스처를 살려 은은하게, 중장갑병만 어둡게
+                            bool tex = rig.mats[i].mainTexture != null;
+                            var c = Color.Lerp(rig.cols[i], T.color, tex ? 0.2f : 0.55f);
+                            if (tex && type == "heavy") c *= 0.6f;
+                            c.a = rig.cols[i].a;
                             rig.mats[i].color = c; rig.cols[i] = c;
                         }
                 // 코드 애니메이션용 빈 관절(모델에는 영향 없음)
