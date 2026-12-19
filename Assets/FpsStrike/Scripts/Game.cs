@@ -216,7 +216,7 @@ namespace FpsStrike
         {
             foreach (var e in enemies) { Destroy(e.go); if (e.laser != null) Destroy(e.laser.gameObject); }
             enemies.Clear();
-            foreach (var p in pickups) { Destroy(p.go); Destroy(p.ring); }
+            foreach (var p in pickups) { Destroy(p.go); Destroy(p.ring); if (p.icon != null) Destroy(p.icon); }
             pickups.Clear();
             foreach (var n in grenades) { Destroy(n.go); if (n.ring != null) Destroy(n.ring); }
             grenades.Clear();

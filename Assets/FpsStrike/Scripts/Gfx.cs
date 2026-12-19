@@ -277,6 +277,55 @@ namespace FpsStrike
             return Done(t, px);
         }
 
+        /// <summary>보급품 머리 위 아이콘(0 구급, 1 탄약, 2 수류탄). 둥근 배지 위에 그림을 그립니다.</summary>
+        public static Texture2D PickupIcon(int kind)
+        {
+            int S = 96; var t = NewTex(S, S, false); var px = new Color[S * S];
+            Color badge = kind == 0 ? new Color(0.85f, 0.15f, 0.12f) : kind == 1 ? new Color(0.85f, 0.6f, 0.12f) : new Color(0.3f, 0.55f, 0.2f);
+            Color white = new Color(1, 1, 1), dark = new Color(0.12f, 0.12f, 0.1f);
+            float c = S / 2f;
+            for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+                {
+                    float fx = x + 0.5f, fy = y + 0.5f;
+                    float d = Vector2.Distance(new Vector2(fx, fy), new Vector2(c, c));
+                    float a = Mathf.Clamp01(c - 1 - d);
+                    if (a <= 0) { px[y * S + x] = new Color(0, 0, 0, 0); continue; }
+                    Color col = d > c - 7 ? white : badge;     // 흰 테두리
+                    float u = (fx - c) / c, v = (fy - c) / c; // -1..1, v 위쪽 +
+                    bool ink = false; Color inkC = white;
+                    if (kind == 0)
+                    {
+                        ink = (Mathf.Abs(u) < 0.17f && Mathf.Abs(v) < 0.55f) || (Mathf.Abs(v) < 0.17f && Mathf.Abs(u) < 0.55f);
+                    }
+                    else if (kind == 1)
+                    {
+                        // 총알 세 발
+                        for (int i = -1; i <= 1; i++)
+                        {
+                            float bx = u - i * 0.3f;
+                            if (Mathf.Abs(bx) < 0.1f && v > -0.55f && v < 0.15f) { ink = true; inkC = white; }
+                            float tipH = 0.35f; float tv = v - 0.15f;
+                            if (tv >= 0 && tv < tipH && Mathf.Abs(bx) < 0.1f * (1 - tv / tipH) + 0.02f) { ink = true; inkC = white; }
+                            if (Mathf.Abs(bx) < 0.12f && v > -0.62f && v <= -0.55f) { ink = true; inkC = dark; }
+                        }
+                    }
+                    else
+                    {
+                        // 수류탄: 몸통 타원 + 위쪽 신관 + 손잡이 + 고리
+                        float ex = u / 0.36f, ey = (v + 0.12f) / 0.44f;
+                        if (ex * ex + ey * ey < 1) { ink = true; inkC = white; if (Mathf.Abs(ey) < 0.08f || Mathf.Abs(ex) < 0.06f) inkC = badge * 0.8f; }
+                        if (Mathf.Abs(u) < 0.12f && v > 0.3f && v < 0.45f) { ink = true; inkC = white; }
+                        if (u > 0.05f && u < 0.38f && v > 0.38f && v < 0.47f) { ink = true; inkC = white; }
+                        if (u > 0.3f && u < 0.38f && v > 0.05f && v < 0.47f) { ink = true; inkC = white; }   // 안전손잡이
+                        float rd = Vector2.Distance(new Vector2(u, v), new Vector2(-0.3f, 0.45f));
+                        if (rd > 0.08f && rd < 0.14f) { ink = true; inkC = white; }
+                    }
+                    if (ink) col = inkC;
+                    px[y * S + x] = new Color(col.r, col.g, col.b, a);
+                }
+            return Done(t, px);
+        }
+
         public static Texture2D SoftDot()
         {
             int S = 32; var t = NewTex(S, S, false); var px = new Color[S * S];
