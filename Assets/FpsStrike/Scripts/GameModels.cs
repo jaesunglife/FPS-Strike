@@ -8,7 +8,7 @@ namespace FpsStrike
     /// Resources/FpsStrike/Models 에 프리팹을 넣으면 코드 모델 대신 그 모델을 씁니다:
     ///   Rifle, Pistol, Shotgun (총구가 +Z, 손잡이가 원점 근처, 총구 위치에 "Muzzle" 자식, 조준점에 "Sight" 자식이 있으면 사용)
     ///   Enemy_assault, Enemy_shotgun, Enemy_sniper, Enemy_heavy 또는 공통 Enemy (발이 원점, 앞이 +Z, 키 약 1.8m)
-    ///   적 프리팹에 Animator가 있으면 Speed(float), Crouch(bool), Die(trigger) 파라미터가 있을 때 값을 넣어 줍니다.
+    ///   적 프리팹에 Animator가 있으면 Speed(float), Crouch(bool), Die(trigger), MoveX/MoveZ(float, 몸 기준 이동 속도) 파라미터가 있을 때 값을 넣어 줍니다.
     /// </summary>
     public partial class Game
     {
@@ -207,7 +207,7 @@ namespace FpsStrike
             public Transform hipL, hipR, kneeL, kneeR, shL, shR, elL, elR, helmet;
             public Quaternion shRBase = Quaternion.identity;
             public Material[] mats; public Color[] cols;
-            public Animator anim; public bool animSpeed, animCrouch, animDie;
+            public Animator anim; public bool animSpeed, animCrouch, animDie, animMove;
             public bool model; public Transform muzzle;   // 실제 모델 프리팹인지, 총구 위치
         }
 
@@ -233,6 +233,7 @@ namespace FpsStrike
                         if (p.name == "Speed" && p.type == AnimatorControllerParameterType.Float) rig.animSpeed = true;
                         if (p.name == "Crouch" && p.type == AnimatorControllerParameterType.Bool) rig.animCrouch = true;
                         if (p.name == "Die" && p.type == AnimatorControllerParameterType.Trigger) rig.animDie = true;
+                        if (p.name == "MoveZ" && p.type == AnimatorControllerParameterType.Float) rig.animMove = true;
                     }
                 rig.helmet = FindDeep(o.transform, "Helmet");
                 rig.muzzle = FindDeep(o.transform, "Muzzle");

@@ -15,9 +15,11 @@ namespace FpsStrike.EditorTools
     /// 배치: Unity -batchmode -quit -projectPath . -executeMethod FpsStrike.EditorTools.MixamoSetup.Run
     ///
     /// - 모든 FBX를 Humanoid로 가져오고, 캐릭터 파일의 아바타를 나머지가 복사해 씁니다.
-    /// - 클립 이름은 '@' 뒤 이름(예: "X Bot@Strafing.fbx" -> "Strafing"). 루트 움직임은 모두 포즈에 굽습니다(제자리).
+    /// - 클립 이름은 '@' 뒤 이름(예: "X Bot@Strafing.fbx" -> "Strafing"), '@'가 없으면 파일 이름. 앞뒤 이동은 버려 제자리로 재생합니다.
+    /// - 캐릭터는 메시가 있는 파일(With Skin), 동작은 Without Skin 파일이어도 됩니다 (Mixamo 팩을 통째로 넣어도 됨).
     /// - Enemy.controller: Speed(float), Die(trigger), 웅크림 클립이 있으면 Crouch(bool).
-    ///   Idle(이름에 Idle, 없으면 Stop 클립의 마지막 자세) <-> Walk(Walk/Run/Strafing 순), Any State -> Die.
+    ///   Idle(Rifle Aiming Idle/Rifle Idle/Idle, 없으면 Stop) <-> Walk(Walking/Walk/Strafing/Run 순), Any State -> Die.
+    ///   앞·뒤·옆으로 움직이는 동작이 3개 이상이면 Walk는 MoveX/MoveZ(몸 기준 속도) 2D 블렌드 트리가 됩니다.
     /// - Resources/FpsStrike/Models/Enemy.prefab: 발이 원점, 앞이 +Z, 키 1.8m, 콜라이더 없음,
     ///   오른손에 소총(총구에 "Muzzle"), 머리에 "Helmet".
     /// </summary>
@@ -43,8 +45,11 @@ namespace FpsStrike.EditorTools
                 : new List<string>();
             if (fbx.Count == 0) { string m = "[FPS Strike] " + Dir + " 에 FBX가 없습니다."; Debug.LogWarning(m); return m; }
 
-            // 1) 캐릭터 파일: '@'가 없는 파일(캐릭터만 받은 것), 없으면 Idle, 없으면 첫 파일
-            string charPath = fbx.FirstOrDefault(p => !Path.GetFileName(p).Contains("@"))
+            // 1) 캐릭터 파일: 메시(스킨)가 있는 파일 중 '@'가 없는 것(캐릭터만 받은 것)을 우선, 그다음 큰 파일
+            //    (Mixamo 팩의 "Without Skin" 동작 파일에는 메시가 없습니다)
+            var withMesh = fbx.Where(p => AssetDatabase.LoadAllAssetsAtPath(p).OfType<Mesh>().Any()).ToList();
+            string charPath = withMesh.OrderBy(p => Path.GetFileName(p).Contains("@") ? 1 : 0)
+                                      .ThenByDescending(p => new FileInfo(p).Length).FirstOrDefault()
                               ?? fbx.FirstOrDefault(p => ClipName(p).ToLower().Contains("idle")) ?? fbx[0];
             var ci = (ModelImporter)AssetImporter.GetAtPath(charPath);
             ci.animationType = ModelImporterAnimationType.Human;
@@ -67,22 +72,29 @@ namespace FpsStrike.EditorTools
 
             // 2) 클립 모으기
             var clips = new Dictionary<string, AnimationClip>();
-            foreach (var p in fbx)
+            var fromPack = new Dictionary<AnimationClip, bool>();
+            // '@'가 없는 파일(새 팩)의 클립을 뒤에 넣어, 같은 이름이면 새 팩 것을 씁니다.
+            foreach (var p in fbx.OrderBy(p => Path.GetFileName(p).Contains("@") ? 0 : 1))
                 foreach (var c in AssetDatabase.LoadAllAssetsAtPath(p).OfType<AnimationClip>())
-                    if (!c.name.StartsWith("__preview__")) clips[c.name] = c;
+                    if (!c.name.StartsWith("__preview__")) { clips[c.name] = c; fromPack[c] = !Path.GetFileName(p).Contains("@"); }
+            // 이름이 정확히 같은 것을 먼저, 그다음 포함하는 것(뒤로 걷기·옆걸음 제외)을 고릅니다.
             AnimationClip Find(params string[] keys)
             {
                 foreach (var k in keys)
                 {
                     var hit = clips.Values.FirstOrDefault(c => c.name.ToLower() == k);
                     if (hit != null) return hit;
-                    hit = clips.Values.FirstOrDefault(c => c.name.ToLower().Contains(k));
+                }
+                foreach (var k in keys)
+                {
+                    var hit = clips.Values.Where(c => !c.name.ToLower().Contains("back"))
+                        .OrderBy(c => c.name.Length).FirstOrDefault(c => c.name.ToLower().Contains(k));
                     if (hit != null) return hit;
                 }
                 return null;
             }
-            var walk = Find("walk", "run", "strafing", "strafe");
-            var idle = Find("idle") ?? Find("stop") ?? walk;
+            var walk = Find("walking", "rifle walk", "walk", "strafing", "strafe", "run");
+            var idle = Find("rifle aiming idle", "rifle idle", "idle") ?? Find("stop") ?? walk;
             var die = Find("dying", "death", "die");
             var crouch = Find("crouch");
             if (walk == null) walk = idle ?? clips.Values.FirstOrDefault();
@@ -91,12 +103,39 @@ namespace FpsStrike.EditorTools
             AssetDatabase.DeleteAsset(ControllerPath);
             var ctrl = AnimatorController.CreateAnimatorControllerAtPath(ControllerPath);
             ctrl.AddParameter("Speed", AnimatorControllerParameterType.Float);
+            // 이동 방향별 동작(앞·뒤·옆걸음·달리기)이 셋 이상이면 (팩 파일('@' 없음)의 동작을 먼저 고름) 2D 블렌드 트리로: MoveX(오른쪽 +), MoveZ(앞 +) 는 몸 기준 속도(m/s)
+            var dirClips = new List<AnimationClip>();
+            foreach (var c in clips.Values.OrderBy(c => fromPack[c] ? 0 : 1).ThenBy(c => c.name))
+            {
+                string n = c.name.ToLower();
+                if (!c.isLooping || n.Contains("jump") || n.Contains("stop") || n.Contains("turn")) continue;
+                var v = new Vector2(c.averageSpeed.x, c.averageSpeed.z);
+                if (v.magnitude < 0.3f) continue;
+                // 같은 방향·비슷한 빠르기의 동작이 이미 있으면 건너뜀
+                if (dirClips.Any(o => { var w = new Vector2(o.averageSpeed.x, o.averageSpeed.z);
+                        return Vector2.Angle(v, w) < 20f && Mathf.Abs(v.magnitude - w.magnitude) < 0.35f * w.magnitude; })) continue;
+                dirClips.Add(c);
+            }
+            bool blend = dirClips.Count >= 3;
+            if (blend)
+            {
+                ctrl.AddParameter("MoveX", AnimatorControllerParameterType.Float);
+                ctrl.AddParameter("MoveZ", AnimatorControllerParameterType.Float);
+            }
             ctrl.AddParameter("Die", AnimatorControllerParameterType.Trigger);
             if (crouch != null) ctrl.AddParameter("Crouch", AnimatorControllerParameterType.Bool);
             var sm = ctrl.layers[0].stateMachine;
             var sIdle = sm.AddState("Idle"); sIdle.motion = idle;
             if (idle == walk) sIdle.speed = 0f; // 대기 클립이 없으면 걷기 첫 자세로 멈춤
             var sWalk = sm.AddState("Walk"); sWalk.motion = walk;
+            if (blend)
+            {
+                var tree = new BlendTree { name = "Move", blendType = BlendTreeType.FreeformDirectional2D, blendParameter = "MoveX", blendParameterY = "MoveZ", hideFlags = HideFlags.HideInHierarchy };
+                AssetDatabase.AddObjectToAsset(tree, ctrl);
+                if (idle != null) tree.AddChild(idle, Vector2.zero);
+                foreach (var c in dirClips) tree.AddChild(c, new Vector2(c.averageSpeed.x, c.averageSpeed.z));
+                sWalk.motion = tree;
+            }
             sm.defaultState = sIdle;
             Tr(sIdle, sWalk, AnimatorConditionMode.Greater, "Speed", 0.3f);
             Tr(sWalk, sIdle, AnimatorConditionMode.Less, "Speed", 0.3f);
@@ -137,14 +176,14 @@ namespace FpsStrike.EditorTools
             b = Bounds(model);
             model.transform.localPosition -= new Vector3(b.center.x, b.min.y, b.center.z);
 
-            // 총과 헬멧은 T자세가 아니라 걷기 첫 자세에 맞춰 붙입니다 (손이 앞을 향한 자세)
-            PoseWith(anim, walk);
+            // 총과 헬멧은 T자세가 아니라 대기(총 겨눔) 첫 자세에 맞춰 붙입니다 (손이 앞을 향한 자세)
+            PoseWith(anim, idle ?? walk);
             b = Bounds(model);
             model.transform.localPosition -= new Vector3(0, b.min.y, 0);
             var gunMat = Mat("EnemyGun", new Color(0.1f, 0.1f, 0.11f), 0.45f);
             var helmetMat = Mat("EnemyHelmet", new Color(0.26f, 0.28f, 0.2f), 0.15f);
             var hand = FindBone(model.transform, "RightHand");
-            if (hand != null) AttachRifle(hand, root.transform, gunMat);
+            if (hand != null) AttachRifle(hand, FindBone(model.transform, "LeftHand"), root.transform, gunMat);
             var head = FindBone(model.transform, "Head");
             if (head != null) AttachHelmet(head, helmetMat);
 
@@ -152,8 +191,10 @@ namespace FpsStrike.EditorTools
             Object.DestroyImmediate(root);
             AssetDatabase.SaveAssets();
 
+            var moves = string.Join(", ", clips.Values.OrderBy(c => c.name).Select(c => $"{c.name} {c.averageSpeed.magnitude:0.00}m/s"));
+            Debug.Log("[FPS Strike] 동작별 루트 이동 속도(0이면 제자리): " + moves);
             string msg = "[FPS Strike] Mixamo 적 모델을 만들었습니다: " + PrefabPath +
-                         $" (캐릭터 {Path.GetFileName(charPath)}, 대기 {idle?.name}, 걷기 {walk?.name}, 사망 {die?.name ?? "없음"}, 웅크림 {crouch?.name ?? "없음"}, 배율 {scale:0.###})";
+                         $" (캐릭터 {Path.GetFileName(charPath)}, 대기 {idle?.name}, 걷기 {(blend ? "방향 블렌드[" + string.Join(", ", dirClips.Select(c => c.name)) + "]" : walk?.name)}, 사망 {die?.name ?? "없음"}, 웅크림 {crouch?.name ?? "없음"}, 배율 {scale:0.###})";
             Debug.Log(msg);
             return msg;
         }
@@ -187,10 +228,11 @@ namespace FpsStrike.EditorTools
                 var c = defs[i];
                 c.name = defs.Length == 1 ? name : name + "_" + i;
                 c.loopTime = !once;
-                // 루트 움직임을 모두 포즈에 굽고(제자리), 원래 방향·높이를 유지
+                // 회전·높이는 포즈에 굽고, 앞뒤·좌우 이동은 루트 움직임으로 빼서 버립니다(applyRootMotion=false).
+                // 그래서 "In Place"가 아닌 걷기·달리기 동작도 제자리에서 재생됩니다 (게임 코드가 적을 옮김).
                 c.lockRootRotation = true; c.keepOriginalOrientation = true;
                 c.lockRootHeightY = true; c.keepOriginalPositionY = true;
-                c.lockRootPositionXZ = true; c.keepOriginalPositionXZ = true;
+                c.lockRootPositionXZ = false; c.keepOriginalPositionXZ = false;
             }
             mi.clipAnimations = defs;
         }
@@ -242,13 +284,20 @@ namespace FpsStrike.EditorTools
             return go.transform;
         }
 
-        static void AttachRifle(Transform hand, Transform prefabRoot, Material m)
+        static void AttachRifle(Transform hand, Transform leftHand, Transform prefabRoot, Material m)
         {
-            // 손 위치에서, 캐릭터 앞(+Z)을 향하도록 월드 기준으로 맞춘 뒤 손에 붙입니다.
+            // 손 위치에서, 총을 든 자세면 오른손 -> 왼손 방향(총열 방향)으로, 아니면 캐릭터 앞(+Z)으로 맞춘 뒤 손에 붙입니다.
             var gun = new GameObject("Gun").transform;
             gun.SetParent(hand, false);
             gun.position = hand.position;
             gun.rotation = prefabRoot.rotation; // 앞 = +Z, 위 = +Y
+            if (leftHand != null)
+            {
+                var d = leftHand.position - hand.position;
+                // 두 손이 앞뒤로 15cm 이상 떨어져 있고 앞을 향할 때만(총을 두 손으로 든 자세)
+                if (d.magnitude > 0.15f && Vector3.Dot(d.normalized, prefabRoot.forward) > 0.5f)
+                    gun.rotation = Quaternion.LookRotation(d.normalized, prefabRoot.up);
+            }
             var inv = hand.lossyScale;
             gun.localScale = new Vector3(1f / inv.x, 1f / inv.y, 1f / inv.z); // gun 아래는 미터 단위
             Part(PrimitiveType.Cube, "Body", gun, new Vector3(0, 0.02f, 0.12f), new Vector3(0.06f, 0.1f, 0.42f), m);

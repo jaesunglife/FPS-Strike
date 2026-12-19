@@ -231,6 +231,7 @@ namespace FpsStrike
             }
             float ml = Mathf.Sqrt(mx * mx + mz * mz);
             bool moving = false;
+            float vwx = 0, vwz = 0;   // 실제로 움직인 속도(월드, m/s): 애니메이션 방향 블렌드용
             if (ml > 0.05f)
             {
                 mx /= ml; mz /= ml;
@@ -238,6 +239,7 @@ namespace FpsStrike
                 float nx = e.x + mx * spd * dt, nz = e.z + mz * spd * dt;
                 PushOut(ref nx, ref nz, 0.42f * e.s, 0, 1.8f * e.s, 0.3f);
                 float moved = Mathf.Sqrt((nx - e.x) * (nx - e.x) + (nz - e.z) * (nz - e.z));
+                if (dt > 0) { vwx = (nx - e.x) / dt; vwz = (nz - e.z) / dt; }
                 e.x = nx; e.z = nz;
                 moving = moved > 0.2f * spd * dt;
                 e.stuckT = moved < 0.25f * spd * dt ? e.stuckT + dt : Mathf.Max(0, e.stuckT - dt);
@@ -262,6 +264,13 @@ namespace FpsStrike
             {
                 if (e.rig.animSpeed) an.SetFloat("Speed", moving ? spd : 0);
                 if (e.rig.animCrouch) an.SetBool("Crouch", e.crouchK > 0.5f);
+                if (e.rig.animMove)
+                {
+                    // 몸 기준 속도: 앞 = (sin yaw, cos yaw), 오른쪽 = (cos yaw, -sin yaw)
+                    float sy = Mathf.Sin(e.yaw), cy = Mathf.Cos(e.yaw);
+                    an.SetFloat("MoveX", moving ? vwx * cy - vwz * sy : 0, 0.12f, dt);
+                    an.SetFloat("MoveZ", moving ? vwx * sy + vwz * cy : 0, 0.12f, dt);
+                }
             }
             // 맞으면 몸이 뒤로 젖혀짐
             if (e.hitReact > 0) e.hitReact -= dt;
