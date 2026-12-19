@@ -161,6 +161,10 @@ namespace FpsStrike
             float ey = Mathf.LerpAngle(e.y, -Controls.Look.x * 0.03f, 0.2f);
             vmRoot.localRotation = Quaternion.Euler(ex, ey, ez);
 
+            // 정조준할 때 팔뚝을 아래로 젖혀 화면 아래를 덜 가림
+            float faAng = Mathf.Lerp(-22f, -52f, ads);
+            foreach (var f in forearms) if (f.gameObject.activeInHierarchy) f.localRotation = Quaternion.Euler(faAng, 0, 0);
+
             // 총구 불꽃
             flashT -= dt;
             bool fl = flashT > 0;

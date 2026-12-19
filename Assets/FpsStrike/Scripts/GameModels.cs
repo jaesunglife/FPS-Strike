@@ -12,6 +12,7 @@ namespace FpsStrike
     /// </summary>
     public partial class Game
     {
+        readonly List<Transform> forearms = new List<Transform>();   // 정조준 때 화면 아래로 빼는 1인칭 팔뚝
         Material mGunMetal, mGunPolymer, mGunTan, mGunRubber, mGlass, mDot, mGlove, mSleeve, mWood;
 
         void InitGunMaterials()
@@ -55,8 +56,12 @@ namespace FpsStrike
             for (int i = 0; i < 4; i++) P(h, new Vector3(0.05f, 0.016f, 0.018f), new Vector3(-0.004f * sx, 0.026f - i * 0.018f, 0.038f), mGlove, 0, 0, 0);
             P(h, new Vector3(0.016f, 0.016f, 0.05f), new Vector3(-0.012f * sx, 0.03f, 0.015f), mGlove, 0, 20 * sx, 0);
             // 팔뚝과 소매
-            var fa = Gfx.Obj("forearm", Gfx.Capsule, mSleeve, h, new Vector3(0.03f * sx, -0.04f, -0.17f), new Vector3(0.062f, 0.14f, 0.062f), false);
-            fa.transform.localRotation = Quaternion.Euler(68, 0, 0);   // 팔뚝이 아래로 빠져 정조준 시야를 덜 가림
+            // 팔뚝은 손목 관절에 붙여 회전(정조준 때 아래로 젖힘)
+            var wrist = Empty(h, new Vector3(0.03f * sx, -0.01f, -0.03f));
+            wrist.localRotation = Quaternion.Euler(-22, 0, 0);
+            var fa = Gfx.Obj("forearm", Gfx.Capsule, mSleeve, wrist, new Vector3(0, 0, -0.14f), new Vector3(0.052f, 0.14f, 0.052f), false);
+            fa.transform.localRotation = Quaternion.Euler(90, 0, 0);
+            forearms.Add(wrist);   // 팔뚝이 아래로 빠져 정조준 시야를 덜 가림
             P(h, new Vector3(0.07f, 0.06f, 0.03f), new Vector3(0.026f * sx, -0.005f, -0.035f), mGlove); // 장갑 손목
         }
 
