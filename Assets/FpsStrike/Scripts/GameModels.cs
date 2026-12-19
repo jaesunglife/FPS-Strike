@@ -208,6 +208,7 @@ namespace FpsStrike
             public Quaternion shRBase = Quaternion.identity;
             public Material[] mats; public Color[] cols;
             public Animator anim; public bool animSpeed, animCrouch, animDie, animMove;
+            public float crouchDrop = 0.42f;   // 웅크리면 머리가 내려가는 높이(m)
             public bool model; public Transform muzzle;   // 실제 모델 프리팹인지, 총구 위치
         }
 
@@ -237,6 +238,8 @@ namespace FpsStrike
                     }
                 rig.helmet = FindDeep(o.transform, "Helmet");
                 rig.muzzle = FindDeep(o.transform, "Muzzle");
+                var cdm = FindDeep(o.transform, "CrouchDrop");   // MixamoSetup이 웅크림 동작에서 잰 값
+                if (cdm != null) rig.crouchDrop = cdm.localPosition.y;
                 rig.model = true;
                 // 병과마다 같은 모델을 쓰면 병과 색으로 살짝 물들여 구분합니다 (Enemy_병과 프리팹은 그대로)
                 if (pf.name == "Enemy")

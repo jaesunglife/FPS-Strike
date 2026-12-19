@@ -24,7 +24,7 @@ namespace FpsStrike
         // 길찾기
         public readonly List<Vector2> path = new List<Vector2>(); public int pathIdx; public float pathT; public Vector2 pathGoal;
         // 엄폐
-        public bool hasCover; public Vector2 cover; public int coverState, peeks; public float coverT, coverCd, crouchK;
+        public bool hasCover; public Vector2 cover; public int coverState, peeks; public float coverT, coverCd, crouchK, cDrop = 0.42f;
         public Vector2 lastSeen; public float sinceSeen = 99, recentDmg, nadeCd = 4;
         // 피격 반응
         public float hitReact; public Vector3 hitDirLocal = Vector3.back, fallDirLocal = Vector3.back; public Vector2 knock;
@@ -58,7 +58,7 @@ namespace FpsStrike
             {
                 T = T, type = type, go = go, root = root, legL = rig.hipL, legR = rig.hipR, kneeL = rig.kneeL, kneeR = rig.kneeR, rig = rig,
                 mats = rig.mats, baseCols = rig.cols, armBase = rig.shRBase,
-                helmet = rig.helmet, armR = rig.shR, x = x, z = z, hp = T.hp * hpMul, maxHp = T.hp * hpMul, s = s,
+                helmet = rig.helmet, armR = rig.shR, cDrop = rig.crouchDrop, x = x, z = z, hp = T.hp * hpMul, maxHp = T.hp * hpMul, s = s,
                 cd = Random.Range(1f, 2f), strafe = Random.value < 0.5f ? 1 : -1, strafeT = Random.Range(1f, 3f)
             };
             if (type == "sniper")
@@ -123,7 +123,7 @@ namespace FpsStrike
             return new Vector2(dx, dz);
         }
 
-        float EnemyEye(Enemy e) => (1.55f - 0.42f * e.crouchK) * e.s;
+        float EnemyEye(Enemy e) => (1.55f - e.cDrop * e.crouchK) * e.s;
 
         Vector3 EnemyMuzzle(Enemy e)
         {
@@ -131,7 +131,7 @@ namespace FpsStrike
             float c = Mathf.Cos(e.yaw), sn = Mathf.Sin(e.yaw), s = e.s;
             float lx = 0.05f * s, lz = (e.type == "sniper" ? 1.0f : e.type == "heavy" ? 0.92f : 0.82f) * s;
             // 오른쪽 = (cos, -sin), 앞 = (sin, cos)
-            return new Vector3(e.x + lx * c + lz * sn, (1.22f - 0.42f * e.crouchK) * s, e.z - lx * sn + lz * c);
+            return new Vector3(e.x + lx * c + lz * sn, (1.22f - e.cDrop * e.crouchK) * s, e.z - lx * sn + lz * c);
         }
 
         void UpdateEnemy(Enemy e)
@@ -277,7 +277,9 @@ namespace FpsStrike
             float hr = Mathf.Max(0, e.hitReact / 0.2f);
             var tiltAxis = Vector3.Cross(Vector3.up, e.hitDirLocal); if (tiltAxis.sqrMagnitude < 0.01f) tiltAxis = Vector3.right;
             e.root.localRotation = Quaternion.AngleAxis(16f * hr * hr, tiltAxis.normalized);
-            e.root.localPosition = new Vector3(0, -0.42f * e.crouchK, 0);
+            // 코드 모델은 몸을 내려 웅크림, 웅크림 애니메이션이 있는 모델은 애니메이션이 자세를 맡음
+            bool animCrouch = e.rig != null && e.rig.model && e.rig.animCrouch;
+            e.root.localPosition = new Vector3(0, animCrouch ? 0 : -0.42f * e.crouchK, 0);
 
             if (e.armThrow > 0) e.armThrow -= dt;
             e.armR.localRotation = Quaternion.Euler(-150f * Mathf.Max(0, e.armThrow / 0.4f), 0, 0) * e.armBase;

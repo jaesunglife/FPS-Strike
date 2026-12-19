@@ -223,7 +223,7 @@ namespace FpsStrike
                 foreach (var e in enemies)
                 {
                     if (!e.alive) continue;
-                    float s = e.s, cy = 0.42f * e.crouchK * s;   // 웅크리면 판정도 함께 낮아짐
+                    float s = e.s, cy = e.cDrop * e.crouchK * s;   // 웅크리면 판정도 함께 낮아짐
                     // 머리: 구
                     var hc = new Vector3(e.x, 1.67f * s - cy, e.z); float hr = 0.19f * s;
                     var l = hc - o; float tc = Vector3.Dot(l, dir);

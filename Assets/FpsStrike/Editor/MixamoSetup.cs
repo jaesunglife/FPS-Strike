@@ -95,8 +95,8 @@ namespace FpsStrike.EditorTools
             }
             var walk = Find("walking", "rifle walk", "walk", "strafing", "strafe", "run");
             var idle = Find("rifle aiming idle", "rifle idle", "idle") ?? Find("stop") ?? walk;
-            var die = Find("dying", "death", "die");
-            var crouch = Find("crouch");
+            var die = Find("rifle death", "death", "dying", "die");
+            var crouch = Find("crouch idle", "crouching idle", "rifle crouch idle", "kneel", "crouch");
             if (walk == null) walk = idle ?? clips.Values.FirstOrDefault();
 
             // 3) 애니메이터 컨트롤러
@@ -187,6 +187,21 @@ namespace FpsStrike.EditorTools
             var head = FindBone(model.transform, "Head");
             if (head != null) AttachHelmet(head, helmetMat);
 
+            // 웅크린 자세의 머리·오른손 높이(게임의 눈높이·피격 판정 확인용)
+            if (crouch != null && head != null)
+            {
+                float hs = head.position.y, gs = hand != null ? hand.position.y : 0;
+                var g = PlayableGraph.Create("crouchPose");
+                var o = AnimationPlayableOutput.Create(g, "out", anim);
+                var cp = AnimationClipPlayable.Create(g, crouch); o.SetSourcePlayable(cp);
+                cp.SetTime(crouch.length); g.Evaluate(0f);
+                // 게임이 눈높이·총구·피격 판정을 이만큼 내립니다
+                var drop = new GameObject("CrouchDrop").transform; drop.SetParent(root.transform, false);
+                drop.localPosition = new Vector3(0, Mathf.Max(0, hs - head.position.y), 0);
+                Debug.Log($"[FPS Strike] 웅크림 자세 높이: 머리 {hs:0.00} -> {head.position.y:0.00}m, 오른손 {gs:0.00} -> {(hand != null ? hand.position.y : 0):0.00}m");
+                g.Destroy();
+                PoseWith(anim, idle ?? walk);
+            }
             PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
             Object.DestroyImmediate(root);
             AssetDatabase.SaveAssets();
@@ -222,7 +237,8 @@ namespace FpsStrike.EditorTools
             if (defs == null || defs.Length == 0) { mi.importAnimation = false; return; }
             mi.importAnimation = true;
             string name = ClipName(path), low = name.ToLower();
-            bool once = low.Contains("dying") || low.Contains("death") || low.Contains("die") || low.Contains("stop") || low.Contains("jump");
+            // 한 번만 재생(마지막 자세 유지): 사망, 멈춤, 점프, "Idle To Crouch" 같은 자세 전환
+            bool once = low.Contains("dying") || low.Contains("death") || low.Contains("die") || low.Contains("stop") || low.Contains("jump") || low.Contains(" to ");
             for (int i = 0; i < defs.Length; i++)
             {
                 var c = defs[i];
