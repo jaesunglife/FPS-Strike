@@ -12,7 +12,7 @@ namespace FpsStrike
         public Vector3 hip;
         public GameObject model;
         public Vector3 tip;
-        public float sightY;
+        public float sightY, sightZ, adsZ = 0.36f;   // 조준점 높이/앞뒤 위치, 정조준 때 눈과 조준점 사이 거리
     }
 
     /// <summary>무기 3종, 1인칭 총 모델, 사격, 재장전, 정조준, 수류탄.</summary>
@@ -37,6 +37,7 @@ namespace FpsStrike
             glove = Gfx.Lit(new Color(0.23f, 0.23f, 0.2f));
             sleeve = Gfx.Lit(new Color(0.35f, 0.39f, 0.28f));
 
+            InitGunMaterials();
             vmRoot = new GameObject("ViewModel").transform;
             vmRoot.SetParent(vmCam.transform, false);
 
@@ -102,37 +103,6 @@ namespace FpsStrike
         GameObject NewModel(string n) { var g = new GameObject(n); g.transform.SetParent(vmRoot, false); return g; }
         GameObject Finish(GameObject g) { Gfx.SetLayer(g, Gfx.VmLayer); g.SetActive(false); return g; }
 
-        GameObject BuildRifle(Weapon w)
-        {
-            var g = NewModel("Rifle"); var t = g.transform;
-            VB(t, 0.07f, 0.09f, 0.42f, 0, 0, 0.08f, gm); VB(t, 0.075f, 0.08f, 0.26f, 0, -0.003f, 0.4f, gm2); VC(t, 0.014f, 0.26f, 0, 0.01f, 0.64f, gm);
-            VB(t, 0.05f, 0.15f, 0.08f, 0, -0.11f, 0.12f, gm, -14); VB(t, 0.045f, 0.12f, 0.06f, 0, -0.1f, -0.06f, gm, 17);
-            VB(t, 0.06f, 0.09f, 0.22f, 0, -0.02f, -0.23f, gm2); VB(t, 0.022f, 0.04f, 0.4f, 0, 0.065f, 0.18f, gm);
-            VB(t, 0.012f, 0.03f, 0.012f, 0, 0.09f, 0.36f, gm); VB(t, 0.03f, 0.028f, 0.02f, 0, 0.087f, 0f, gm);
-            Arms(t, 0, -0.1f, -0.07f, 0, -0.06f, 0.38f);
-            w.tip = new Vector3(0, 0.01f, 0.78f); w.sightY = 0.09f;
-            return Finish(g);
-        }
-        GameObject BuildPistol(Weapon w)
-        {
-            var g = NewModel("Pistol"); var t = g.transform;
-            VB(t, 0.04f, 0.045f, 0.2f, 0, 0, 0.08f, gm); VB(t, 0.036f, 0.03f, 0.17f, 0, -0.035f, 0.07f, gm2); VB(t, 0.035f, 0.11f, 0.05f, 0, -0.09f, 0, gm2, 11);
-            VB(t, 0.008f, 0.012f, 0.008f, 0, 0.028f, 0.17f, gm); VB(t, 0.02f, 0.012f, 0.008f, 0, 0.028f, -0.01f, gm);
-            Arms(t, 0, -0.1f, -0.02f, 0, -0.08f, 0.03f);
-            w.tip = new Vector3(0, 0, 0.19f); w.sightY = 0.034f;
-            return Finish(g);
-        }
-        GameObject BuildShotgun(Weapon w)
-        {
-            var g = NewModel("Shotgun"); var t = g.transform;
-            VB(t, 0.07f, 0.09f, 0.3f, 0, 0, 0.02f, gm); VC(t, 0.02f, 0.55f, 0, 0.02f, 0.44f, gm); VC(t, 0.017f, 0.45f, 0, -0.025f, 0.38f, gm);
-            VB(t, 0.07f, 0.06f, 0.18f, 0, -0.03f, 0.38f, gwood); VB(t, 0.065f, 0.1f, 0.28f, 0, -0.04f, -0.25f, gwood, -6); VB(t, 0.04f, 0.11f, 0.05f, 0, -0.09f, -0.08f, gwood, 17);
-            VB(t, 0.01f, 0.015f, 0.01f, 0, 0.04f, 0.69f, gm2);
-            Arms(t, 0, -0.1f, -0.09f, 0, -0.07f, 0.38f);
-            w.tip = new Vector3(0, 0.02f, 0.72f); w.sightY = 0.045f;
-            return Finish(g);
-        }
-
         // ---------- 매 프레임 ----------
         public float CurrentSpread
         {
@@ -173,7 +143,7 @@ namespace FpsStrike
             cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, targetFov, Mathf.Min(1, dt * 14));
 
             // 총 모델 자세
-            var hip = w.hip; var adsPos = new Vector3(0, -w.sightY, 0.36f);
+            var hip = w.hip; var adsPos = new Vector3(0, -w.sightY, w.adsZ - w.sightZ);
             var p = Vector3.Lerp(hip, adsPos, ads);
             float bobA = (1 - ads * 0.85f) * Mathf.Min(1, hSpeed / 5f);
             p.x += Mathf.Cos(bob * 0.5f) * 0.012f * bobA;
@@ -190,6 +160,10 @@ namespace FpsStrike
             float ex = Mathf.LerpAngle(e.x, rx, Mathf.Min(1, dt * 15)), ez = Mathf.LerpAngle(e.z, rz, Mathf.Min(1, dt * 10));
             float ey = Mathf.LerpAngle(e.y, -Controls.Look.x * 0.03f, 0.2f);
             vmRoot.localRotation = Quaternion.Euler(ex, ey, ez);
+
+            // 정조준할 때 팔뚝을 아래로 젖혀 화면 아래를 덜 가림
+            float faAng = Mathf.Lerp(-22f, -52f, ads);
+            foreach (var f in forearms) if (f.gameObject.activeInHierarchy) f.localRotation = Quaternion.Euler(faAng, 0, 0);
 
             // 총구 불꽃
             flashT -= dt;
@@ -249,9 +223,9 @@ namespace FpsStrike
                 foreach (var e in enemies)
                 {
                     if (!e.alive) continue;
-                    float s = e.s;
+                    float s = e.s, cy = e.cDrop * e.crouchK * s;   // 웅크리면 판정도 함께 낮아짐
                     // 머리: 구
-                    var hc = new Vector3(e.x, 1.62f * s, e.z); float hr = 0.21f * s;
+                    var hc = new Vector3(e.x, 1.67f * s - cy, e.z); float hr = 0.19f * s;
                     var l = hc - o; float tc = Vector3.Dot(l, dir);
                     if (tc > 0 && tc < best)
                     {
@@ -259,7 +233,7 @@ namespace FpsStrike
                         if (d2 < hr * hr) { float th = tc - Mathf.Sqrt(hr * hr - d2); if (th < best) { best = th; be = e; bh = true; } }
                     }
                     // 몸통: 상자
-                    var bb = new Box { x0 = e.x - 0.32f * s, x1 = e.x + 0.32f * s, y0 = 0, y1 = 1.44f * s, z0 = e.z - 0.32f * s, z1 = e.z + 0.32f * s };
+                    var bb = new Box { x0 = e.x - 0.32f * s, x1 = e.x + 0.32f * s, y0 = 0, y1 = 1.5f * s - cy, z0 = e.z - 0.32f * s, z1 = e.z + 0.32f * s };
                     float tb = RayBox(o.x, o.y, o.z, dir.x, dir.y, dir.z, bb, best);
                     if (tb < best) { best = tb; be = e; bh = false; }
                 }

@@ -19,3 +19,7 @@
 *.apk
 *.aab
 crashlytics-build.properties
+
+# Mixamo 캐릭터 원본 FBX(텍스처 포함 100MB 이상, GitHub 한도 초과). MixamoSetup이 Art/Mixamo/Baked 에 메시·재질·텍스처를 따로 저장해 씀
+Assets/FpsStrike/Art/Mixamo/Ch15_nonPBR.fbx
+Assets/FpsStrike/Art/Mixamo/Ch15_nonPBR.fbx.meta
