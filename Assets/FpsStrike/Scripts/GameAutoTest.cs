@@ -115,15 +115,38 @@ namespace FpsStrike
             {
                 case 0: if (scT > 0.15f) { scStep = 1; scT = 0; } break;
                 case 1: if (scT > 0.5f) { Shot("close-enemies"); scStep = 2; scT = 0; } break;
+                // 소총 재장전 중, 달리는 중 1인칭 화면
+                case 50: if (scT > 0.5f) { magAmmo[0] = 5; StartReload(); scStep = 51; scT = 0; } break;
+                case 51: if (scT > 0.45f) { Shot("reload"); scStep = 52; scT = 0; } break;
+                case 52: if (reloadT <= 0 && scT > 0.3f) { scStep = 53; scT = 0; } break;
+                case 53:
+                    Controls.Ads = false; Controls.Sprint = true; Controls.Move = new Vector2(0, 1);
+                    if (scT > 0.7f) { Shot("run"); Controls.Sprint = false; Controls.Move = Vector2.zero; scStep = 54; scT = 0; }
+                    break;
+                // 보급품 세 종류를 2.5m 앞에 떨어뜨려 내려다봄
+                case 54:
+                    if (scT > 0.3f)
+                    {
+                        float fx = Mathf.Sin(scYaw), fz = Mathf.Cos(scYaw), qx = fz, qz = -fx;
+                        DropPickup(px + fx * 2.6f - qx * 0.9f, pz + fz * 2.6f - qz * 0.9f, PickType.Health);
+                        DropPickup(px + fx * 2.6f, pz + fz * 2.6f, PickType.Ammo);
+                        DropPickup(px + fx * 2.6f + qx * 0.9f, pz + fz * 2.6f + qz * 0.9f, PickType.Nade);
+                        scStep = 55; scT = 0;
+                    }
+                    break;
+                case 55:
+                    if (scT > 0.8f) { Shot("pickups"); interT = 2.5f; scStep = 99; Debug.Log("[AutoTest] showcase done"); return false; }
+                    break;
                 default:
-                    if (wi >= 3) { Controls.Ads = false; SelectWeapon(0, true); interT = 2.5f; scStep = 99; Debug.Log("[AutoTest] showcase done"); return false; }
+                    if (wi >= 3) { Controls.Ads = false; SelectWeapon(0, true); scStep = 50; scT = 0; break; }
                     if (ph == 0) { if (scT > 0.05f) { if (cur != wi) SelectWeapon(wi, true); scStep++; scT = 0; } }
                     else if (ph == 1) { if (scT > 0.8f) { Shot("hip-" + ScWeapon[wi]); scStep++; scT = 0; } }
                     else if (scT > 1.1f) { Shot("ads-" + ScWeapon[wi]); scStep++; scT = 0; }
                     break;
             }
-            // 가운데 적의 가슴을 겨눕니다.
-            if (scEnemies.Count > 0)
+            // 가운데 적의 가슴을 겨눕니다 (보급품 장면은 아래를 봄).
+            if (scStep >= 54) { Controls.Fire = false; pitch = -0.42f; }
+            else if (scEnemies.Count > 0)
             {
                 var c = scEnemies[0];
                 float dx = c.x - px, dz = c.z - pz, d = Mathf.Sqrt(dx * dx + dz * dz);

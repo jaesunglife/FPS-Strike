@@ -265,6 +265,12 @@ namespace FpsStrike.EditorTools
             }
             PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
             Object.DestroyImmediate(root);
+            // 1인칭 팔: 저장된 프리팹(대기 자세)에서 떼어 냄. 애니메이터로 막 바꾼 자세는 BakeMesh에 늦게 반영되므로 저장본을 씁니다.
+            {
+                var inst = (GameObject)Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath));
+                BakeArms(inst.transform.Find("Model").gameObject, inst.transform);
+                Object.DestroyImmediate(inst);
+            }
             if (baked)
             {
                 bool refs = AssetDatabase.GetDependencies(PrefabPath, true).Contains(charPath);
@@ -284,6 +290,116 @@ namespace FpsStrike.EditorTools
         }
 
         const string BakedDir = Dir + "/Baked";
+        const string ArmsPath = ModelsDir + "/Arms.prefab";
+
+        /// <summary>
+        /// 1인칭 팔: 총을 든 대기 자세의 캐릭터 메시에서 양쪽 아래팔·손 삼각형만 떼어 고정 메시로 저장합니다.
+        /// 좌표계: 총 방향(오른손 -> 왼손)이 +Z, 위가 +Y, 원점은 손바닥 가운데.
+        /// Arms.prefab: R_Hand, L_Hand(손, 원점 = 손바닥) 와 R_Wrist/L_Wrist(손목 위치, 손바닥 기준) 아래 Forearm.
+        /// 게임은 손을 총 손잡이에 두고, 아래팔은 손목을 축으로 돌려 정조준 때 화면 아래로 뺍니다.
+        /// </summary>
+        static string BakeArms(GameObject model, Transform root)
+        {
+            Transform B(string n) => FindBone(model.transform, n);
+            var rh = B("RightHand"); var lh = B("LeftHand"); var rm = B("RightHandMiddle1"); var lm = B("LeftHandMiddle1");
+            var smrs = model.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(r => r.sharedMesh != null).ToArray();
+            if (rh == null || lh == null || rm == null || lm == null || smrs.Length == 0) return "팔: 뼈를 찾지 못함";
+            var gunRot = Quaternion.LookRotation((lh.position - rh.position).normalized, root.up);
+            var inv = Quaternion.Inverse(gunRot);
+            var palmR = (rh.position + rm.position) * 0.5f; var palmL = (lh.position + lm.position) * 0.5f;
+
+            EnsureFolder(BakedDir);
+            var go = new GameObject("Arms");
+            foreach (var side in new[] { "Right", "Left" })
+            {
+                string sd = side == "Right" ? "R" : "L";
+                var palm = side == "Right" ? palmR : palmL; var wrist = side == "Right" ? rh.position : lh.position;
+                // 총 겨눈 자세의 아래팔은 옆으로 벌어져 있어 1인칭에서는 잘린 팔꿈치가 화면에 보입니다.
+                // 손목을 축으로 아래팔을 카메라 쪽(뒤·아래)으로 돌려 팔꿈치가 화면 밖으로 나가게 합니다.
+                var elbow = B(side + "ForeArm");
+                var faDir = inv * (elbow.position - wrist).normalized;
+                var faWant = new Vector3(side == "Right" ? 0.28f : -0.32f, -0.5f, -0.82f).normalized;
+                var faRot = Quaternion.FromToRotation(faDir, faWant);
+                var handGo = new GameObject(sd + "_Hand"); handGo.transform.SetParent(go.transform, false);
+                var wristGo = new GameObject(sd + "_Wrist"); wristGo.transform.SetParent(go.transform, false);
+                wristGo.transform.localPosition = inv * (wrist - palm);
+                var faGo = new GameObject(sd + "_Forearm"); faGo.transform.SetParent(wristGo.transform, false);
+                foreach (var smr in smrs)
+                {
+                    var bm = new Mesh(); smr.BakeMesh(bm, false);
+                    var bones = smr.bones; var bw = smr.sharedMesh.boneWeights;
+                    int Part(int v)   // 0 없음, 1 손, 2 아래팔
+                    {
+                        string n = bones[bw[v].boneIndex0] != null ? bones[bw[v].boneIndex0].name : "";
+                        int c = n.IndexOf(':'); if (c >= 0) n = n.Substring(c + 1);
+                        if (n.StartsWith(side + "Hand")) return 1;
+                        if (n == side + "ForeArm") return 2;
+                        return 0;
+                    }
+                    var parts = new int[bw.Length];
+                    for (int v = 0; v < bw.Length; v++) parts[v] = Part(v);
+                    var vs = bm.vertices; var ns = bm.normals; var uv = bm.uv;
+                    var tr = smr.transform;
+                    foreach (int want in new[] { 1, 2 })
+                    {
+                        var origin = want == 1 ? palm : wrist;
+                        var map = new Dictionary<int, int>(); var nv = new List<Vector3>(); var nn = new List<Vector3>(); var nu = new List<Vector2>();
+                        var subs = new List<List<int>>();
+                        for (int sub = 0; sub < bm.subMeshCount; sub++)
+                        {
+                            var tris = bm.GetTriangles(sub); var keep = new List<int>();
+                            for (int t = 0; t < tris.Length; t += 3)
+                            {
+                                int a = parts[tris[t]], b2 = parts[tris[t + 1]], c2 = parts[tris[t + 2]];
+                                if (a == 0 || b2 == 0 || c2 == 0) continue;
+                                int hands = (a == 1 ? 1 : 0) + (b2 == 1 ? 1 : 0) + (c2 == 1 ? 1 : 0);
+                                if ((hands >= 2 ? 1 : 2) != want) continue;
+                                for (int k = 0; k < 3; k++)
+                                {
+                                    int vi = tris[t + k];
+                                    if (!map.TryGetValue(vi, out int ni))
+                                    {
+                                        ni = nv.Count; map[vi] = ni;
+                                        var lv = inv * (tr.position + tr.rotation * vs[vi] - origin);
+                                        var ln = inv * (tr.rotation * ns[vi]);
+                                        if (want == 2) { lv = faRot * lv; ln = faRot * ln; }
+                                        nv.Add(lv); nn.Add(ln);
+                                        nu.Add(vi < uv.Length ? uv[vi] : Vector2.zero);
+                                    }
+                                    keep.Add(ni);
+                                }
+                            }
+                            subs.Add(keep);
+                        }
+                        if (nv.Count == 0) continue;
+                        var m = new Mesh { name = sd + (want == 1 ? "_Hand" : "_Forearm") };
+                        m.SetVertices(nv); m.SetNormals(nn); m.SetUVs(0, nu);
+                        var mats = new List<Material>(); int si = 0;
+                        m.subMeshCount = subs.Count(x => x.Count > 0);
+                        for (int sub = 0; sub < subs.Count; sub++)
+                        {
+                            if (subs[sub].Count == 0) continue;
+                            m.SetTriangles(subs[sub], si++);
+                            mats.Add(smr.sharedMaterials[Mathf.Min(sub, smr.sharedMaterials.Length - 1)]);
+                        }
+                        m.RecalculateBounds(); m.RecalculateTangents();
+                        string mp = BakedDir + "/Arms_" + m.name + "_" + smr.name + ".asset";
+                        AssetDatabase.DeleteAsset(mp); AssetDatabase.CreateAsset(m, mp);
+                        var part = new GameObject(smr.name); part.transform.SetParent(want == 1 ? handGo.transform : faGo.transform, false);
+                        part.AddComponent<MeshFilter>().sharedMesh = m;
+                        var mr = part.AddComponent<MeshRenderer>(); mr.sharedMaterials = mats.ToArray();
+                        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; mr.receiveShadows = false;
+                    }
+                    Object.DestroyImmediate(bm);
+                }
+            }
+            PrefabUtility.SaveAsPrefabAsset(go, ArmsPath);
+            int tri = go.GetComponentsInChildren<MeshFilter>().Sum(f => f.sharedMesh.triangles.Length / 3);
+            Object.DestroyImmediate(go);
+            string msg = $"팔 {ArmsPath} (삼각형 {tri}개, 오른손목 {inv * (rh.position - palmR)}, 왼손목 {inv * (lh.position - palmL)})";
+            Debug.Log("[FPS Strike] " + msg);
+            return msg;
+        }
 
         static Avatar Bake(GameObject model, string charPath, Avatar avatar)
         {
