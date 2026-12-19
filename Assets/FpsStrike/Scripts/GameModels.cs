@@ -100,7 +100,7 @@ namespace FpsStrike
             var g = NewModel("Rifle"); var t = g.transform;
             w.tip = new Vector3(0, 0.03f, 0.7f); w.sightY = 0.101f; w.sightZ = 0.03f; w.adsZ = 0.2f;
             var ov = TryOverride("Rifle", t, out var mz, out var st);
-            if (ov != null) { ApplyOverride(w, ov, mz, st); Hand(t, new Vector3(0.0f, -0.07f, -0.06f), 18, 0, false); Hand(t, new Vector3(-0.02f, 0.0f, 0.32f), 0, 10, true); return Finish(g); }
+            if (ov != null) { ApplyOverride(w, ov, mz, st); Hand(t, new Vector3(0.0f, -0.07f, -0.06f), 18, 0, false); Hand(t, new Vector3(-0.004f, 0.0f, 0.32f), 0, 10, true); return Finish(g); }
 
             var M = mGunMetal; var Pl = mGunPolymer;
             P(t, new Vector3(0.058f, 0.055f, 0.30f), new Vector3(0, 0.03f, 0.05f), M);                 // 상부 리시버
@@ -175,7 +175,7 @@ namespace FpsStrike
             var g = NewModel("Shotgun"); var t = g.transform;
             w.tip = new Vector3(0, 0.025f, 0.7f); w.sightY = 0.075f; w.sightZ = 0.0f; w.adsZ = 0.34f;   // 높인 조준선: 총몸이 조준점 아래로 내려감
             var ov = TryOverride("Shotgun", t, out var mz, out var st);
-            if (ov != null) { ApplyOverride(w, ov, mz, st); Hand(t, new Vector3(0, -0.07f, -0.08f), 18, 0, false); Hand(t, new Vector3(-0.022f, -0.03f, 0.3f), 0, 10, true); return Finish(g); }
+            if (ov != null) { ApplyOverride(w, ov, mz, st); Hand(t, new Vector3(0, -0.07f, -0.08f), 18, 0, false); Hand(t, new Vector3(-0.004f, -0.03f, 0.3f), 0, 10, true); return Finish(g); }
             var M = mGunMetal; var Pl = mGunPolymer;
             P(t, new Vector3(0.05f, 0.065f, 0.24f), new Vector3(0, 0.008f, 0.03f), M);                   // 리시버
             P(t, new Vector3(0.002f, 0.025f, 0.07f), new Vector3(0.026f, 0.015f, 0.05f), mGunRubber);    // 배출구
