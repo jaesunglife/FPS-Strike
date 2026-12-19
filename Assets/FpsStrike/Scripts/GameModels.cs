@@ -8,7 +8,8 @@ namespace FpsStrike
     /// Resources/FpsStrike/Models 에 프리팹을 넣으면 코드 모델 대신 그 모델을 씁니다:
     ///   Rifle, Pistol, Shotgun (총구가 +Z, 손잡이가 원점 근처, 총구 위치에 "Muzzle" 자식, 조준점에 "Sight" 자식이 있으면 사용)
     ///   Enemy_assault, Enemy_shotgun, Enemy_sniper, Enemy_heavy 또는 공통 Enemy (발이 원점, 앞이 +Z, 키 약 1.8m)
-    ///   적 프리팹에 Animator가 있으면 Speed(float), Crouch(bool), Die(trigger), MoveX/MoveZ(float, 몸 기준 이동 속도) 파라미터가 있을 때 값을 넣어 줍니다.
+    ///   적 프리팹에 Animator가 있으면 Speed(float), Crouch(bool), Die(trigger), MoveX/MoveZ(float, 몸 기준 이동 속도),
+    ///   CrouchMove(bool)+MoveAnim(float, 웅크려 걷기 빠르기), DieType(int: 0 앞 1 뒤 2 오른쪽 3 왼쪽 4 앞 헤드샷 5 뒤 헤드샷 6 웅크려 헤드샷) 파라미터가 있을 때 값을 넣어 줍니다.
     /// </summary>
     public partial class Game
     {
@@ -207,7 +208,8 @@ namespace FpsStrike
             public Transform hipL, hipR, kneeL, kneeR, shL, shR, elL, elR, helmet;
             public Quaternion shRBase = Quaternion.identity;
             public Material[] mats; public Color[] cols;
-            public Animator anim; public bool animSpeed, animCrouch, animDie, animMove;
+            public Animator anim; public bool animSpeed, animCrouch, animDie, animMove, animCrouchMove, animDieType;
+            public float crouchWalkSpeed = 1.1f; // 웅크려 걷기 동작의 앞 걸음 속도(m/s)
             public float crouchDrop = 0.42f;   // 웅크리면 머리가 내려가는 높이(m)
             public bool model; public Transform muzzle;   // 실제 모델 프리팹인지, 총구 위치
         }
@@ -235,11 +237,15 @@ namespace FpsStrike
                         if (p.name == "Crouch" && p.type == AnimatorControllerParameterType.Bool) rig.animCrouch = true;
                         if (p.name == "Die" && p.type == AnimatorControllerParameterType.Trigger) rig.animDie = true;
                         if (p.name == "MoveZ" && p.type == AnimatorControllerParameterType.Float) rig.animMove = true;
+                        if (p.name == "CrouchMove" && p.type == AnimatorControllerParameterType.Bool) rig.animCrouchMove = true;
+                        if (p.name == "DieType" && p.type == AnimatorControllerParameterType.Int) rig.animDieType = true;
                     }
                 rig.helmet = FindDeep(o.transform, "Helmet");
                 rig.muzzle = FindDeep(o.transform, "Muzzle");
                 var cdm = FindDeep(o.transform, "CrouchDrop");   // MixamoSetup이 웅크림 동작에서 잰 값
                 if (cdm != null) rig.crouchDrop = cdm.localPosition.y;
+                var cws = FindDeep(o.transform, "CrouchWalkSpeed");
+                if (cws != null && cws.localPosition.y > 0.1f) rig.crouchWalkSpeed = cws.localPosition.y;
                 rig.model = true;
                 // 병과마다 같은 모델을 쓰면 병과 색으로 살짝 물들여 구분합니다 (Enemy_병과 프리팹은 그대로)
                 if (pf.name == "Enemy")

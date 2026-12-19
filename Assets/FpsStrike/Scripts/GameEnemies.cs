@@ -24,7 +24,7 @@ namespace FpsStrike
         // 길찾기
         public readonly List<Vector2> path = new List<Vector2>(); public int pathIdx; public float pathT; public Vector2 pathGoal;
         // 엄폐
-        public bool hasCover; public Vector2 cover; public int coverState, peeks; public float coverT, coverCd, crouchK, cDrop = 0.42f;
+        public bool hasCover; public Vector2 cover; public int coverState, peeks; public float coverT, coverCd, crouchK, cDrop = 0.42f; public int dieType = -1; public bool crouchMoving;
         public Vector2 lastSeen; public float sinceSeen = 99, recentDmg, nadeCd = 4;
         // 피격 반응
         public float hitReact; public Vector3 hitDirLocal = Vector3.back, fallDirLocal = Vector3.back; public Vector2 knock;
@@ -224,6 +224,10 @@ namespace FpsStrike
                 if (e.type == "heavy") { mx += dx * 0.6f; mz += dz * 0.6f; }
             }
             if (e.type == "sniper" && e.aimT >= 0) { mx = mz = 0; }
+            // 엄폐물 6m 안으로 다가갈 때는 웅크려 걷기 (그 동작이 있는 모델만, 조금 느리게)
+            bool crouchMove = e.rig != null && e.rig.animCrouchMove && e.hasCover && !atCover
+                              && Vector2.Distance(new Vector2(e.x, e.z), e.cover) < 6f;
+            if (crouchMove) spd = Mathf.Min(spd, 2.6f);
             if (e.hitReact > 0) spd *= 0.35f; // 맞는 순간 잠깐 멈칫
             foreach (var o in enemies)
             {
@@ -266,12 +270,21 @@ namespace FpsStrike
             {
                 if (e.rig.animSpeed) an.SetFloat("Speed", moving ? spd : 0);
                 if (e.rig.animCrouch) an.SetBool("Crouch", e.crouchK > 0.5f);
+                bool cm = crouchMove && moving; e.crouchMoving = cm;
+                if (e.rig.animCrouchMove) an.SetBool("CrouchMove", cm);
                 if (e.rig.animMove)
                 {
                     // 몸 기준 속도: 앞 = (sin yaw, cos yaw), 오른쪽 = (cos yaw, -sin yaw)
                     float sy = Mathf.Sin(e.yaw), cy = Mathf.Cos(e.yaw);
-                    an.SetFloat("MoveX", moving ? vwx * cy - vwz * sy : 0, 0.12f, dt);
-                    an.SetFloat("MoveZ", moving ? vwx * sy + vwz * cy : 0, 0.12f, dt);
+                    float lx = vwx * cy - vwz * sy, lz = vwx * sy + vwz * cy, sp = Mathf.Sqrt(lx * lx + lz * lz);
+                    if (cm && sp > 0.01f)
+                    {
+                        // 웅크려 걷기: 방향은 블렌드로, 빠르기는 재생 속도로 맞춤
+                        float k = e.rig.crouchWalkSpeed / sp; lx *= k; lz *= k;
+                        an.SetFloat("MoveAnim", Mathf.Clamp(sp / e.rig.crouchWalkSpeed, 0.7f, 2.5f));
+                    }
+                    an.SetFloat("MoveX", moving ? lx : 0, 0.12f, dt);
+                    an.SetFloat("MoveZ", moving ? lz : 0, 0.12f, dt);
                 }
             }
             // 맞으면 몸이 뒤로 젖혀짐
@@ -413,10 +426,24 @@ namespace FpsStrike
             return false;
         }
 
+        /// <summary>맞은 방향(총알이 날아간 방향, 적 기준)과 헤드샷으로 사망 동작을 고릅니다.</summary>
+        static int DieType(Enemy e, bool head)
+        {
+            var d = e.fallDirLocal;   // z<0: 앞에서 맞음, z>0: 뒤에서 맞음, x<0: 오른쪽에서, x>0: 왼쪽에서
+            if (head) return e.crouchK > 0.5f ? 6 : d.z > 0.3f ? 5 : 4;
+            if (Mathf.Abs(d.x) > Mathf.Abs(d.z) * 1.2f) return d.x < 0 ? 2 : 3;
+            return d.z > 0 ? 1 : 0;
+        }
+
         void KillEnemy(Enemy e, bool head)
         {
             e.alive = false;
-            if (e.rig != null && e.rig.anim != null && e.rig.animDie) e.rig.anim.SetTrigger("Die");
+            if (e.rig != null && e.rig.anim != null && e.rig.animDie)
+            {
+                e.dieType = DieType(e, head);
+                if (e.rig.animDieType) e.rig.anim.SetInteger("DieType", e.dieType);
+                e.rig.anim.SetTrigger("Die");
+            }
             if (e.laser != null) { Destroy(e.laser.gameObject); e.laser = null; }
             for (int i = 0; i < e.mats.Length; i++) e.mats[i].color = e.baseCols[i] * 0.8f;
             kills++; if (head) heads++;

@@ -103,46 +103,81 @@ namespace FpsStrike.EditorTools
             AssetDatabase.DeleteAsset(ControllerPath);
             var ctrl = AnimatorController.CreateAnimatorControllerAtPath(ControllerPath);
             ctrl.AddParameter("Speed", AnimatorControllerParameterType.Float);
-            // 이동 방향별 동작(앞·뒤·옆걸음·달리기)이 셋 이상이면 (팩 파일('@' 없음)의 동작을 먼저 고름) 2D 블렌드 트리로: MoveX(오른쪽 +), MoveZ(앞 +) 는 몸 기준 속도(m/s)
+            // 이동 동작 고르기.
+            // Mixamo "Pro Rifle Pack"처럼 walk/run/sprint 8방향 세트가 있으면 그것만, 없으면 이동하는 반복 동작 중에서 방향별로 하나씩.
+            // 2D 블렌드 트리: MoveX(오른쪽 +), MoveZ(앞 +) 는 몸 기준 속도(m/s), 각 동작은 자기 이동 속도 위치에 놓습니다.
+            bool Loc(AnimationClip c) { string n = c.name.ToLower(); return c.isLooping && !n.Contains("jump") && !n.Contains("stop") && !n.Contains("turn"); }
+            bool StartsAny(AnimationClip c, params string[] ps) => ps.Any(x => c.name.ToLower().StartsWith(x));
+            var proMove = clips.Values.Where(c => Loc(c) && StartsAny(c, "walk ", "run ", "sprint ") && !c.name.ToLower().Contains("crouch")).OrderBy(c => c.name).ToList();
             var dirClips = new List<AnimationClip>();
-            foreach (var c in clips.Values.OrderBy(c => fromPack[c] ? 0 : 1).ThenBy(c => c.name))
-            {
-                string n = c.name.ToLower();
-                if (!c.isLooping || n.Contains("jump") || n.Contains("stop") || n.Contains("turn")) continue;
-                var v = new Vector2(c.averageSpeed.x, c.averageSpeed.z);
-                if (v.magnitude < 0.3f) continue;
-                // 같은 방향·비슷한 빠르기의 동작이 이미 있으면 건너뜀
-                if (dirClips.Any(o => { var w = new Vector2(o.averageSpeed.x, o.averageSpeed.z);
-                        return Vector2.Angle(v, w) < 20f && Mathf.Abs(v.magnitude - w.magnitude) < 0.35f * w.magnitude; })) continue;
-                dirClips.Add(c);
-            }
-            bool blend = dirClips.Count >= 3;
-            if (blend)
+            if (proMove.Count >= 8) dirClips = proMove;
+            else
+                foreach (var c in clips.Values.OrderBy(c => fromPack[c] ? 0 : 1).ThenBy(c => c.name))
+                {
+                    if (!Loc(c) || c.name.ToLower().Contains("crouch")) continue;
+                    var v = MoveVec(c);
+                    if (v.magnitude < 0.3f) continue;
+                    // 같은 방향·비슷한 빠르기의 동작이 이미 있으면 건너뜀
+                    if (dirClips.Any(o => { var w = MoveVec(o);
+                            return Vector2.Angle(v, w) < 20f && Mathf.Abs(v.magnitude - w.magnitude) < 0.35f * w.magnitude; })) continue;
+                    dirClips.Add(c);
+                }
+            var crouchMove = clips.Values.Where(c => Loc(c) && c.name.ToLower().Contains("crouch") && c.name.ToLower().Contains("walk")).OrderBy(c => c.name).ToList();
+            bool blend = dirClips.Count >= 3, cblend = crouchMove.Count >= 3;
+            if (blend || cblend)
             {
                 ctrl.AddParameter("MoveX", AnimatorControllerParameterType.Float);
                 ctrl.AddParameter("MoveZ", AnimatorControllerParameterType.Float);
             }
+            if (cblend) { ctrl.AddParameter("CrouchMove", AnimatorControllerParameterType.Bool); ctrl.AddParameter("MoveAnim", AnimatorControllerParameterType.Float); }
+
+            // 사망: 맞은 방향·헤드샷별 (DieType 0 앞 1 뒤 2 오른쪽 3 왼쪽 4 앞 헤드샷 5 뒤 헤드샷 6 웅크려 헤드샷)
+            var dieFront = Find("death from the front", "death from front", "rifle death") ?? die;
+            var dieKinds = new[]
+            {
+                dieFront,
+                Find("death from the back", "death from back"),
+                Find("death from right", "death from the right"),
+                Find("death from left", "death from the left"),
+                Find("death from front headshot", "headshot front"),
+                Find("death from back headshot", "headshot back"),
+                Find("death crouching headshot front", "crouching death", "crouch death"),
+            };
+            bool mirrorLeft = dieKinds[3] == null && dieKinds[2] != null;   // 왼쪽이 없으면 오른쪽을 좌우 반전
+            if (mirrorLeft) dieKinds[3] = dieKinds[2];
+            bool dieVar = dieKinds.Skip(1).Count(c => c != null) >= 2;
+            if (die == null) die = dieFront;
             ctrl.AddParameter("Die", AnimatorControllerParameterType.Trigger);
+            if (dieVar) ctrl.AddParameter("DieType", AnimatorControllerParameterType.Int);
             if (crouch != null) ctrl.AddParameter("Crouch", AnimatorControllerParameterType.Bool);
             var sm = ctrl.layers[0].stateMachine;
             var sIdle = sm.AddState("Idle"); sIdle.motion = idle;
             if (idle == walk) sIdle.speed = 0f; // 대기 클립이 없으면 걷기 첫 자세로 멈춤
             var sWalk = sm.AddState("Walk"); sWalk.motion = walk;
-            if (blend)
-            {
-                var tree = new BlendTree { name = "Move", blendType = BlendTreeType.FreeformDirectional2D, blendParameter = "MoveX", blendParameterY = "MoveZ", hideFlags = HideFlags.HideInHierarchy };
-                AssetDatabase.AddObjectToAsset(tree, ctrl);
-                if (idle != null) tree.AddChild(idle, Vector2.zero);
-                foreach (var c in dirClips) tree.AddChild(c, new Vector2(c.averageSpeed.x, c.averageSpeed.z));
-                sWalk.motion = tree;
-            }
+            if (blend) sWalk.motion = Tree(ctrl, "Move", idle, dirClips);
             sm.defaultState = sIdle;
             Tr(sIdle, sWalk, AnimatorConditionMode.Greater, "Speed", 0.3f);
             Tr(sWalk, sIdle, AnimatorConditionMode.Less, "Speed", 0.3f);
+            if (cblend)
+            {
+                // 엄폐물로 다가갈 때 웅크려 걷기. 걸음 빠르기는 MoveAnim(실제 속도 / 동작 속도)으로 맞춥니다.
+                var sCW = sm.AddState("CrouchWalk");
+                sCW.motion = Tree(ctrl, "CrouchMove", Find("idle crouching aiming", "idle crouching") ?? crouch, crouchMove);
+                sCW.speedParameterActive = true; sCW.speedParameter = "MoveAnim";
+                foreach (var s in new[] { sIdle, sWalk })
+                {
+                    var t = s.AddTransition(sCW); t.hasExitTime = false; t.duration = 0.25f;
+                    t.AddCondition(AnimatorConditionMode.If, 0, "CrouchMove");
+                }
+                var b1 = sCW.AddTransition(sWalk); b1.hasExitTime = false; b1.duration = 0.25f;
+                b1.AddCondition(AnimatorConditionMode.IfNot, 0, "CrouchMove"); b1.AddCondition(AnimatorConditionMode.Greater, 0.3f, "Speed");
+                var b2 = sCW.AddTransition(sIdle); b2.hasExitTime = false; b2.duration = 0.25f;
+                b2.AddCondition(AnimatorConditionMode.IfNot, 0, "CrouchMove"); b2.AddCondition(AnimatorConditionMode.Less, 0.3f, "Speed");
+            }
             if (crouch != null)
             {
                 var sCrouch = sm.AddState("Crouch"); sCrouch.motion = crouch;
-                foreach (var s in new[] { sIdle, sWalk })
+                foreach (var s in sm.states.Select(x => x.state).Where(x => x != sCrouch))
                 {
                     var t = s.AddTransition(sCrouch); t.hasExitTime = false; t.duration = 0.3f;
                     t.AddCondition(AnimatorConditionMode.If, 0, "Crouch");
@@ -150,7 +185,21 @@ namespace FpsStrike.EditorTools
                 var back = sCrouch.AddTransition(sIdle); back.hasExitTime = false; back.duration = 0.25f;
                 back.AddCondition(AnimatorConditionMode.IfNot, 0, "Crouch");
             }
-            if (die != null)
+            if (dieVar)
+            {
+                for (int k = 0; k < dieKinds.Length; k++)
+                {
+                    var clip = dieKinds[k] ?? (k == 6 ? dieKinds[4] : null) ?? (k == 5 ? dieKinds[1] : null) ?? dieFront;
+                    if (clip == null) continue;
+                    var sDie = sm.AddState("Die" + k); sDie.motion = clip;
+                    if (k == 3 && mirrorLeft) sDie.mirror = true;
+                    var t = sm.AddAnyStateTransition(sDie);
+                    t.hasExitTime = false; t.duration = 0.1f; t.canTransitionToSelf = false;
+                    t.AddCondition(AnimatorConditionMode.If, 0, "Die");
+                    t.AddCondition(AnimatorConditionMode.Equals, k, "DieType");
+                }
+            }
+            else if (die != null)
             {
                 var sDie = sm.AddState("Die"); sDie.motion = die;
                 var t = sm.AddAnyStateTransition(sDie);
@@ -202,6 +251,13 @@ namespace FpsStrike.EditorTools
                 g.Destroy();
                 PoseWith(anim, idle ?? walk);
             }
+            if (cblend)
+            {
+                // 게임이 웅크려 걷기 동작의 빠르기를 맞출 때 쓰는 기준 속도(앞으로 걷는 동작)
+                var fwd = crouchMove.Select(MoveVec).Where(v => v.y > 0.1f && Mathf.Abs(v.x) < 0.1f).Select(v => v.magnitude).DefaultIfEmpty(1.1f).First();
+                var m = new GameObject("CrouchWalkSpeed").transform; m.SetParent(root.transform, false);
+                m.localPosition = new Vector3(0, fwd, 0);
+            }
             PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
             Object.DestroyImmediate(root);
             AssetDatabase.SaveAssets();
@@ -209,9 +265,33 @@ namespace FpsStrike.EditorTools
             var moves = string.Join(", ", clips.Values.OrderBy(c => c.name).Select(c => $"{c.name} {c.averageSpeed.magnitude:0.00}m/s"));
             Debug.Log("[FPS Strike] 동작별 루트 이동 속도(0이면 제자리): " + moves);
             string msg = "[FPS Strike] Mixamo 적 모델을 만들었습니다: " + PrefabPath +
-                         $" (캐릭터 {Path.GetFileName(charPath)}, 대기 {idle?.name}, 걷기 {(blend ? "방향 블렌드[" + string.Join(", ", dirClips.Select(c => c.name)) + "]" : walk?.name)}, 사망 {die?.name ?? "없음"}, 웅크림 {crouch?.name ?? "없음"}, 배율 {scale:0.###})";
+                         $" (캐릭터 {Path.GetFileName(charPath)}, 대기 {idle?.name}, 걷기 {(blend ? "방향 블렌드[" + string.Join(", ", dirClips.Select(c => c.name + " " + MoveVec(c).ToString("0.0"))) + "]" : walk?.name)}, " +
+                         $"웅크려 걷기 {(cblend ? string.Join(", ", crouchMove.Select(c => c.name + " " + MoveVec(c).ToString("0.0"))) : "없음")}, " +
+                         $"사망 종류 {(dieVar ? string.Join(" / ", dieKinds.Select((c, k) => k + ":" + (c?.name ?? "-"))) : "1")}, 사망 {die?.name ?? "없음"}, 웅크림 {crouch?.name ?? "없음"}, 배율 {scale:0.###})";
             Debug.Log(msg);
             return msg;
+        }
+
+        /// <summary>몸 기준 이동 속도(x 오른쪽, y 앞). 제자리(In Place)로 받은 동작은 이름(forward/backward/left/right)과 걸음 종류로 정합니다.</summary>
+        static Vector2 MoveVec(AnimationClip c)
+        {
+            var v = new Vector2(c.averageSpeed.x, c.averageSpeed.z);
+            if (v.magnitude >= 0.3f) return v;
+            string n = c.name.ToLower();
+            float x = (n.Contains("right") ? 1 : 0) - (n.Contains("left") ? 1 : 0);
+            float z = (n.Contains("forward") ? 1 : 0) - (n.Contains("backward") ? 1 : 0);
+            if (x == 0 && z == 0) return v;
+            float sp = n.Contains("sprint") ? 5.5f : n.Contains("run") ? 3.5f : n.Contains("crouch") ? 1.1f : 1.5f;
+            return new Vector2(x, z).normalized * sp;
+        }
+
+        static BlendTree Tree(AnimatorController ctrl, string name, AnimationClip center, List<AnimationClip> list)
+        {
+            var tree = new BlendTree { name = name, blendType = BlendTreeType.FreeformDirectional2D, blendParameter = "MoveX", blendParameterY = "MoveZ", hideFlags = HideFlags.HideInHierarchy };
+            AssetDatabase.AddObjectToAsset(tree, ctrl);
+            if (center != null) tree.AddChild(center, Vector2.zero);
+            foreach (var c in list) tree.AddChild(c, MoveVec(c));
+            return tree;
         }
 
         static void PoseWith(Animator anim, AnimationClip clip)

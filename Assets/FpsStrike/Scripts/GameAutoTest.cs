@@ -42,7 +42,16 @@ namespace FpsStrike
 
         // ---------- 연출 스크린샷: 가까운 적 3명(한 명은 웅크림)과 무기별 정조준 ----------
         bool atDeathShot;
-        float atCoverCrouchT, atCoverAimT = -1; Enemy atCoverE;
+        float atCoverCrouchT, atAimT; Enemy atAimE; string atAimName; float atAimY;
+        readonly System.Collections.Generic.HashSet<string> atTaken = new System.Collections.Generic.HashSet<string>();
+        float atCrouchWalkT;
+
+        /// <summary>처음 한 번: 그 적을 0.5초 바라본 뒤 스크린샷.</summary>
+        void AtAimShot(Enemy e, string name, float y)
+        {
+            if (atAimE != null || atTaken.Contains(name)) return;
+            atTaken.Add(name); atAimE = e; atAimName = name; atAimY = y; atAimT = 0;
+        }
         int scStep = -1; float scT, scYaw; readonly System.Collections.Generic.List<Enemy> scEnemies = new System.Collections.Generic.List<Enemy>();
         readonly System.Collections.Generic.List<Vector2> scPos = new System.Collections.Generic.List<Vector2>();
         static readonly string[] ScWeapon = { "rifle", "pistol", "shotgun" };
@@ -138,30 +147,49 @@ namespace FpsStrike
             Controls.Pause = false;
 
             if (Showcase()) return;
+            // 탄약이 떨어져 점검이 멈추지 않게 예비 탄약을 채웁니다
+            for (int i = 0; i < weapons.Length; i++) if (weapons[i].res > 0 && resAmmo[i] < weapons[i].mag) resAmmo[i] = weapons[i].res;
 
             // 처음 쓰러지는 적 (사망 애니메이션 확인용)
             if (!atDeathShot)
                 foreach (var e in enemies)
                     if (!e.alive && e.deathT > 0.6f) { atDeathShot = true; Shot("enemy-dying"); break; }
-
-            // 엄폐물 뒤에서 웅크린 적 (처음 한 번: 그쪽을 0.5초 바라본 뒤 찍음)
+            // 사망 종류별로 한 장씩 (쓰러지는 도중)
             foreach (var e in enemies)
-                if (e.alive && e.hasCover && e.crouchK > 0.95f && Vector2.Distance(new Vector2(e.x, e.z), e.cover) < 0.7f)
+                if (!e.alive && e.dieType >= 0 && e.deathT > 0.4f && e.deathT < 1.2f && !atTaken.Contains("die-" + e.dieType)
+                    && ClearLine(new Vector3(px, py + eye, pz), new Vector3(e.x, 0.6f, e.z)))
+                { atTaken.Add("die-" + e.dieType); Shot("enemy-die" + e.dieType); Debug.Log("[AutoTest] death type " + e.dieType); }
+
+            // 엄폐물 뒤에서 웅크린 적, 웅크려 걷는 적, 걷는 적 (처음 한 번씩: 그쪽을 0.5초 바라본 뒤 찍음)
+            var eyeQ = new Vector3(px, py + eye, pz);
+            foreach (var e in enemies)
+            {
+                if (!e.alive) continue;
+                float d2 = (e.x - px) * (e.x - px) + (e.z - pz) * (e.z - pz);
+                if (e.hasCover && e.crouchK > 0.95f && Vector2.Distance(new Vector2(e.x, e.z), e.cover) < 0.7f)
                 {
                     atCoverCrouchT += dt;
-                    if (atCoverAimT < 0 && (e.x - px) * (e.x - px) + (e.z - pz) * (e.z - pz) < 35 * 35) { atCoverAimT = 0; atCoverE = e; }
+                    if (d2 < 35 * 35) AtAimShot(e, "enemy-cover", 0.8f);
                 }
-            if (atCoverAimT >= 0 && atCoverE != null)
-            {
-                atCoverAimT += dt;
-                float dx = atCoverE.x - px, dz = atCoverE.z - pz;
-                yaw = Mathf.Atan2(dx, dz); pitch = Mathf.Atan2(0.8f - (py + eye), Mathf.Sqrt(dx * dx + dz * dz));
-                Controls.Fire = false;
-                if (atCoverAimT > 0.5f)
+                if (e.crouchMoving)
                 {
-                    Shot("enemy-cover");
-                    Debug.Log($"[AutoTest] cover shot: dist={Mathf.Sqrt(dx * dx + dz * dz):0.0} los={atCoverE.los} crouch={atCoverE.crouchK:0.0}");
-                    atCoverE = null;
+                    atCrouchWalkT += dt;
+                    if (d2 < 20 * 20 && ClearLine(eyeQ, new Vector3(e.x, 0.8f, e.z))) AtAimShot(e, "enemy-crouchwalk", 0.9f);
+                }
+                if (atTime > 12 && d2 > 6 * 6 && d2 < 22 * 22 && !e.crouchMoving && e.crouchK < 0.1f && ClearLine(eyeQ, new Vector3(e.x, 1.0f, e.z)))
+                    AtAimShot(e, "enemy-walking", 1.1f);
+            }
+            if (atAimE != null)
+            {
+                atAimT += dt;
+                float dx = atAimE.x - px, dz = atAimE.z - pz;
+                yaw = Mathf.Atan2(dx, dz); pitch = Mathf.Atan2(atAimY - (py + eye), Mathf.Sqrt(dx * dx + dz * dz));
+                Controls.Fire = false;
+                if (atAimT > 0.5f)
+                {
+                    Shot(atAimName);
+                    Debug.Log($"[AutoTest] {atAimName} shot: dist={Mathf.Sqrt(dx * dx + dz * dz):0.0} los={atAimE.los} crouch={atAimE.crouchK:0.0} crouchMove={atAimE.crouchMoving}");
+                    atAimE = null;
                 }
                 return;
             }
@@ -195,7 +223,7 @@ namespace FpsStrike
             {
                 atLogT = 5f;
                 var sb = new System.Text.StringBuilder();
-                sb.AppendFormat("[AutoTest] t={0:0} wave={1} kills={2} score={3} hp={4:0} shots={5} hits={6} coverCrouch={7:0.0}s coverGiveUps={8} enemies:", atTime, wave, kills, score, hp, shots, hits, atCoverCrouchT, coverGiveUps);
+                sb.AppendFormat("[AutoTest] t={0:0} wave={1} kills={2} score={3} hp={4:0} shots={5} hits={6} coverCrouch={7:0.0}s coverGiveUps={8} crouchWalk={9:0.0}s enemies:", atTime, wave, kills, score, hp, shots, hits, atCoverCrouchT, coverGiveUps, atCrouchWalkT);
                 foreach (var e in enemies)
                     if (e.alive) sb.AppendFormat(" {0}({1:0.0},{2:0.0} hp{3:0} stuck{4:0.0} cover{5}{6} crouch{7:0.0} path{8}/{9})",
                         e.type, e.x, e.z, e.hp, e.stuckT, e.hasCover ? "Y" : "N", e.coverState, e.crouchK, e.pathIdx, e.path.Count);
