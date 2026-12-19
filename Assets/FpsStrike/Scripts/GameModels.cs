@@ -49,8 +49,34 @@ namespace FpsStrike
         }
 
         /// <summary>장갑 낀 손: 손바닥 + 손가락 네 개 + 엄지. grip=true면 손잡이를 감싸는 모양.</summary>
+        GameObject armsPf; bool armsLoaded;
+
+        /// <summary>군인 캐릭터에서 떼어 낸 1인칭 손·아래팔(Resources/FpsStrike/Models/Arms). 있으면 코드 손 대신 씁니다.</summary>
+        bool ModelHand(Transform par, Vector3 pos, bool left)
+        {
+            if (!armsLoaded) { armsLoaded = true; armsPf = Resources.Load<GameObject>("FpsStrike/Models/Arms"); }
+            if (armsPf == null) return false;
+            // 권총의 왼손은 소총용 받침 손(손바닥이 위) 대신 오른손을 좌우로 뒤집어 손잡이를 함께 감쌉니다.
+            bool mirror = left && par.name == "Pistol";
+            string sd = left && !mirror ? "L" : "R";
+            var hand = armsPf.transform.Find(sd + "_Hand"); var wristSrc = armsPf.transform.Find(sd + "_Wrist");
+            if (hand == null || wristSrc == null) return false;
+            var h = new GameObject("hand").transform; h.SetParent(par, false); h.localPosition = pos;
+            if (mirror) h.localScale = new Vector3(-1, 1, 1);
+            Instantiate(hand.gameObject, h, false).name = "hand";
+            // 아래팔은 손목을 축으로 돌림: 평소(-22도)에는 원래 자세, 정조준(-52도)에는 30도 아래로
+            var wrist = Empty(h, wristSrc.localPosition);
+            wrist.localRotation = Quaternion.Euler(-22, 0, 0);
+            var undo = Empty(wrist, Vector3.zero); undo.localRotation = Quaternion.Euler(22, 0, 0);
+            var fa = wristSrc.Find(sd + "_Forearm");
+            if (fa != null) Instantiate(fa.gameObject, undo, false).name = "forearm";
+            forearms.Add(wrist);
+            return true;
+        }
+
         void Hand(Transform par, Vector3 pos, float rx, float ry, bool left)
         {
+            if (ModelHand(par, pos, left)) return;
             var h = new GameObject("hand").transform; h.SetParent(par, false); h.localPosition = pos; h.localRotation = Quaternion.Euler(rx, ry, 0);
             float sx = left ? -1 : 1;
             P(h, new Vector3(0.028f, 0.075f, 0.06f), new Vector3(0.022f * sx, 0, 0), mGlove);

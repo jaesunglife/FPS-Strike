@@ -120,40 +120,76 @@ namespace FpsStrike
         }
 
         // ---------------- 보급품 ----------------
-        class Pickup { public PickType type; public GameObject go, ring; public float x, z, y, t, life; }
+        class Pickup { public PickType type; public GameObject go, ring, icon; public float x, z, y, t, life; }
         readonly List<Pickup> pickups = new List<Pickup>();
-        Material pkHealth, pkAmmo, pkNade, pkCross, pkBand;
+        Material pkHealth, pkAmmo, pkNade, pkCross, pkBand, pkBrass, pkCopper, pkSteel, pkBlack;
+        Material[] pkIcons;
         Material[] ringMats;
 
         void DropPickup(float x, float z, PickType type)
         {
             if (pkHealth == null)
             {
-                pkHealth = Gfx.Lit(new Color(0.91f, 0.89f, 0.85f)); pkAmmo = Gfx.Lit(new Color(0.37f, 0.42f, 0.23f)); pkNade = Gfx.Lit(new Color(0.24f, 0.29f, 0.16f));
+                pkHealth = Gfx.Lit(new Color(0.92f, 0.9f, 0.86f), null, 0.35f); pkAmmo = Gfx.Lit(new Color(0.33f, 0.37f, 0.2f), null, 0.2f); pkNade = Gfx.Lit(new Color(0.27f, 0.32f, 0.18f), null, 0.25f);
                 pkCross = Gfx.Unlit(new Color(0.88f, 0.16f, 0.13f)); pkBand = Gfx.Unlit(new Color(1f, 0.75f, 0.25f));
+                pkBrass = Gfx.Metal(new Color(0.78f, 0.6f, 0.25f), 0.85f, 0.6f); pkCopper = Gfx.Metal(new Color(0.72f, 0.4f, 0.24f), 0.85f, 0.55f);
+                pkSteel = Gfx.Metal(new Color(0.45f, 0.46f, 0.48f), 0.8f, 0.5f); pkBlack = Gfx.Lit(new Color(0.08f, 0.08f, 0.08f), null, 0.2f);
                 ringMats = new[] { Gfx.Sprite(new Color(1f, 0.31f, 0.25f, 0.7f)), Gfx.Sprite(new Color(1f, 0.75f, 0.25f, 0.7f)), Gfx.Sprite(new Color(0.56f, 1f, 0.38f, 0.7f)) };
+                pkIcons = new Material[3];
+                for (int k = 0; k < 3; k++) pkIcons[k] = Gfx.Sprite(Color.white, Gfx.PickupIcon(k));
             }
             var go = new GameObject("Pickup_" + type); var t = go.transform;
+            GameObject B(string n, Material m, Vector3 p, Vector3 sc, float rx = 0, float rz = 0) { var o = Gfx.Obj(n, Gfx.Cube, m, t, p, sc); o.transform.localRotation = Quaternion.Euler(rx, 0, rz); return o; }
+            GameObject C(string n, Material m, Vector3 p, float r, float h, float rx = 0, float rz = 0) { var o = Gfx.Obj(n, Gfx.Cylinder, m, t, p, new Vector3(r * 2, h / 2, r * 2)); o.transform.localRotation = Quaternion.Euler(rx, 0, rz); return o; }
             if (type == PickType.Health)
             {
-                Gfx.Obj("box", Gfx.Cube, pkHealth, t, Vector3.zero, new Vector3(0.5f, 0.32f, 0.36f));
-                Gfx.Obj("c1", Gfx.Cube, pkCross, t, Vector3.zero, new Vector3(0.06f, 0.18f, 0.37f), false);
-                Gfx.Obj("c2", Gfx.Cube, pkCross, t, Vector3.zero, new Vector3(0.18f, 0.06f, 0.37f), false);
+                // 구급상자: 몸통, 뚜껑 이음선, 손잡이, 잠금쇠, 앞뒤·위 빨간 십자
+                B("box", pkHealth, Vector3.zero, new Vector3(0.5f, 0.3f, 0.2f));
+                B("seam", pkBlack, new Vector3(0, 0.06f, 0), new Vector3(0.505f, 0.012f, 0.205f));
+                B("hL", pkBlack, new Vector3(-0.08f, 0.18f, 0), new Vector3(0.025f, 0.06f, 0.04f));
+                B("hR", pkBlack, new Vector3(0.08f, 0.18f, 0), new Vector3(0.025f, 0.06f, 0.04f));
+                B("hT", pkBlack, new Vector3(0, 0.21f, 0), new Vector3(0.19f, 0.025f, 0.045f));
+                B("l1", pkSteel, new Vector3(-0.17f, 0.06f, 0.105f), new Vector3(0.04f, 0.05f, 0.012f));
+                B("l2", pkSteel, new Vector3(0.17f, 0.06f, 0.105f), new Vector3(0.04f, 0.05f, 0.012f));
+                foreach (float zz in new[] { 0.102f, -0.102f })
+                {
+                    Gfx.Obj("c1", Gfx.Cube, pkCross, t, new Vector3(0, -0.03f, zz), new Vector3(0.05f, 0.15f, 0.004f), false);
+                    Gfx.Obj("c2", Gfx.Cube, pkCross, t, new Vector3(0, -0.03f, zz), new Vector3(0.15f, 0.05f, 0.004f), false);
+                }
             }
             else if (type == PickType.Ammo)
             {
-                Gfx.Obj("box", Gfx.Cube, pkAmmo, t, Vector3.zero, new Vector3(0.55f, 0.3f, 0.3f));
-                Gfx.Obj("band", Gfx.Cube, pkBand, t, Vector3.zero, new Vector3(0.56f, 0.05f, 0.31f), false);
+                // 탄약통: 국방색 통, 뚜껑, 손잡이, 노란 표시 띠, 위로 삐져나온 탄약
+                B("box", pkAmmo, Vector3.zero, new Vector3(0.46f, 0.26f, 0.2f));
+                B("lid", pkAmmo, new Vector3(-0.03f, 0.145f, 0), new Vector3(0.4f, 0.03f, 0.21f));
+                B("hinge", pkBlack, new Vector3(0.2f, 0.145f, 0), new Vector3(0.03f, 0.04f, 0.22f));
+                B("grip", pkBlack, new Vector3(-0.03f, 0.175f, 0), new Vector3(0.2f, 0.02f, 0.04f));
+                B("band", pkBand, new Vector3(0, -0.02f, 0.101f), new Vector3(0.3f, 0.05f, 0.004f));
+                B("band2", pkBand, new Vector3(0, -0.02f, -0.101f), new Vector3(0.3f, 0.05f, 0.004f));
+                for (int i = 0; i < 5; i++)
+                {
+                    float bx = 0.13f + (i - 2) * 0.03f;
+                    C("case", pkBrass, new Vector3(bx - 0.13f, 0.2f, 0.11f), 0.011f, 0.09f, -25, 0);
+                    C("tip", pkCopper, new Vector3(bx - 0.13f, 0.253f, 0.135f), 0.008f, 0.035f, -25, 0);
+                }
             }
             else
             {
-                Gfx.Obj("ball", Gfx.Sphere, pkNade, t, Vector3.zero, Vector3.one * 0.32f);
-                Gfx.Obj("lever", Gfx.Cube, mDark, t, new Vector3(0, 0.18f, 0), new Vector3(0.06f, 0.1f, 0.06f));
+                // 세열 수류탄: 홈 파인 몸통, 신관, 안전손잡이, 안전핀 고리
+                var body = Gfx.Obj("body", Gfx.Sphere, pkNade, t, Vector3.zero, new Vector3(0.22f, 0.28f, 0.22f));
+                for (int i = -1; i <= 1; i++) Gfx.Obj("groove", Gfx.Cylinder, pkBlack, t, new Vector3(0, i * 0.07f, 0), new Vector3(0.225f - Mathf.Abs(i) * 0.03f, 0.004f, 0.225f - Mathf.Abs(i) * 0.03f));
+                C("fuse", pkSteel, new Vector3(0, 0.15f, 0), 0.035f, 0.06f);
+                B("spoon", pkSteel, new Vector3(0.05f, 0.08f, 0), new Vector3(0.025f, 0.17f, 0.04f), 0, 12);
+                B("spoonTop", pkSteel, new Vector3(0.03f, 0.175f, 0), new Vector3(0.06f, 0.015f, 0.04f));
+                var pin = C("pin", pkSteel, new Vector3(-0.06f, 0.17f, 0), 0.03f, 0.006f, 90, 0);
+                C("pinIn", pkNade, new Vector3(-0.06f, 0.17f, 0), 0.022f, 0.008f, 90, 0);
             }
             float gy = GroundAt(x, z, 0.2f, 10, 0);
             go.transform.position = new Vector3(x, gy + 0.5f, z);
             var ring = Gfx.Obj("Ring", Gfx.Cylinder, ringMats[(int)type], null, new Vector3(x, gy + 0.02f, z), new Vector3(1.1f, 0.005f, 1.1f), false);
-            pickups.Add(new Pickup { type = type, go = go, ring = ring, x = x, z = z, y = gy, t = Random.Range(0f, 6f), life = 40 });
+            // 머리 위에 떠 있는 아이콘: 멀리서도 무엇인지 알 수 있게
+            var icon = Gfx.Obj("Icon", Gfx.Quad, pkIcons[(int)type], null, new Vector3(x, gy + 1.25f, z), Vector3.one * 0.42f, false);
+            pickups.Add(new Pickup { type = type, go = go, ring = ring, icon = icon, x = x, z = z, y = gy, t = Random.Range(0f, 6f), life = 40 });
         }
 
         void UpdatePickups()
@@ -163,6 +199,12 @@ namespace FpsStrike
                 var p = pickups[i]; p.t += dt; p.life -= dt;
                 p.go.transform.position = new Vector3(p.x, p.y + 0.55f + Mathf.Sin(p.t * 3) * 0.1f, p.z);
                 p.go.transform.rotation = Quaternion.Euler(0, p.t * 92, 0);
+                if (p.icon != null)
+                {
+                    p.icon.transform.position = new Vector3(p.x, p.y + 1.25f + Mathf.Sin(p.t * 3) * 0.05f, p.z);
+                    p.icon.transform.rotation = camT.rotation;   // 항상 카메라를 향함
+                    if (p.life < 5) p.icon.SetActive(Mathf.Sin(p.life * 12) > 0);   // 곧 사라지면 깜빡임
+                }
                 float d = Mathf.Sqrt((p.x - px) * (p.x - px) + (p.z - pz) * (p.z - pz));
                 bool take = d < 1.3f && Mathf.Abs(py - p.y) < 1.5f;
                 if (take)
@@ -188,7 +230,7 @@ namespace FpsStrike
                     }
                 }
                 if (take) Sound.Play("pickup", 0.7f);
-                if (take || p.life <= 0) { Destroy(p.go); Destroy(p.ring); pickups.RemoveAt(i); }
+                if (take || p.life <= 0) { Destroy(p.go); Destroy(p.ring); if (p.icon != null) Destroy(p.icon); pickups.RemoveAt(i); }
             }
         }
     }
