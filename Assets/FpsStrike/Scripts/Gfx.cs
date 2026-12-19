@@ -10,7 +10,7 @@ namespace FpsStrike
     {
         public const int VmLayer = 31;           // 1인칭 총 모델 전용 레이어
         static Material litT, spriteT, unlitT, addT;
-        public static Mesh Cube, Sphere, Cylinder, Quad, Capsule;
+        public static Mesh Cube, Sphere, Cylinder, Quad, Capsule, Cone;
         static System.Random rng = new System.Random(7);
 
         public static void Init()
@@ -24,6 +24,7 @@ namespace FpsStrike
             Cylinder = GrabMesh(PrimitiveType.Cylinder);
             Quad = GrabMesh(PrimitiveType.Quad);
             Capsule = GrabMesh(PrimitiveType.Capsule);
+            Cone = MakeCone(12);
         }
 
         static Material Load(string res, params string[] shaders)
@@ -48,6 +49,36 @@ namespace FpsStrike
             mesh.colors32 = cols;
             Object.Destroy(go);
             return mesh;
+        }
+
+        /// <summary>밑면 지름 1, 높이 1, 밑면 중심이 원점인 원뿔(침엽수 잎).</summary>
+        static Mesh MakeCone(int n)
+        {
+            var v = new System.Collections.Generic.List<Vector3>(); var nm = new System.Collections.Generic.List<Vector3>(); var uv = new System.Collections.Generic.List<Vector2>(); var tri = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < n; i++)
+            {
+                float a0 = i * Mathf.PI * 2 / n, a1 = (i + 1) * Mathf.PI * 2 / n, am = (a0 + a1) / 2;
+                var p0 = new Vector3(Mathf.Cos(a0) * 0.5f, 0, Mathf.Sin(a0) * 0.5f); var p1 = new Vector3(Mathf.Cos(a1) * 0.5f, 0, Mathf.Sin(a1) * 0.5f);
+                var top = new Vector3(0, 1, 0);
+                var nrm = new Vector3(Mathf.Cos(am), 0.5f, Mathf.Sin(am)).normalized;
+                int b = v.Count;
+                v.Add(p0); v.Add(top); v.Add(p1);
+                nm.Add(new Vector3(Mathf.Cos(a0), 0.5f, Mathf.Sin(a0)).normalized); nm.Add(nrm); nm.Add(new Vector3(Mathf.Cos(a1), 0.5f, Mathf.Sin(a1)).normalized);
+                uv.Add(new Vector2(i / (float)n, 0)); uv.Add(new Vector2((i + 0.5f) / n, 1)); uv.Add(new Vector2((i + 1f) / n, 0));
+                tri.Add(b); tri.Add(b + 1); tri.Add(b + 2);
+                b = v.Count;
+                v.Add(p0); v.Add(p1); v.Add(Vector3.zero);
+                nm.Add(Vector3.down); nm.Add(Vector3.down); nm.Add(Vector3.down);
+                uv.Add(Vector2.zero); uv.Add(Vector2.right); uv.Add(Vector2.one * 0.5f);
+                tri.Add(b); tri.Add(b + 1); tri.Add(b + 2);
+            }
+            var m = new Mesh();
+            m.SetVertices(v); m.SetNormals(nm); m.SetUVs(0, uv); m.SetTriangles(tri, 0);
+            var cols = new Color32[v.Count];
+            for (int i = 0; i < cols.Length; i++) cols[i] = new Color32(255, 255, 255, 255);
+            m.colors32 = cols;
+            m.RecalculateBounds();
+            return m;
         }
 
         public static float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
@@ -193,6 +224,114 @@ namespace FpsStrike
                 float x = rng.Next(S), y = rng.Next(S);
                 for (int j = 0; j < 60; j++) { x += R(-2.5f, 2.5f); y += R(-2.5f, 2.5f); Disc(px, S, S, x, y, 0.8f, Hex(0x46301a), 0.35f); }
             }
+            return Done(t, px);
+        }
+
+        // ---------- 숲 ----------
+        public static Texture2D ForestGround()
+        {
+            int S = 256; var t = NewTex(S, S); var px = new Color[S * S];
+            var b = Hex(0x4a5a2c); for (int i = 0; i < px.Length; i++) px[i] = b;
+            for (int i = 0; i < 40; i++) Disc(px, S, S, rng.Next(S), rng.Next(S), R(6, 22), Hex(0x5c4a2c), 0.35f);   // 흙
+            for (int i = 0; i < 25; i++) Disc(px, S, S, rng.Next(S), rng.Next(S), R(5, 14), Hex(0x6b7a34), 0.3f);    // 밝은 풀
+            for (int i = 0; i < 1800; i++) { int x = rng.Next(S), y = rng.Next(S); Fill(px, S, x, y, x + 1, y + rng.Next(2, 5), rng.NextDouble() < 0.5 ? Hex(0x7d8a3c) : Hex(0x2c3a18), 0.6f, S); }   // 풀잎
+            for (int i = 0; i < 300; i++) Disc(px, S, S, rng.Next(S), rng.Next(S), R(1, 2.5f), rng.NextDouble() < 0.5 ? Hex(0x8a5a2a) : Hex(0xa07a30), 0.7f); // 낙엽
+            Speckle(px, S, S, 3000, 0.12f, 2);
+            return Done(t, px);
+        }
+
+        public static Texture2D Bark()
+        {
+            int W = 64, H = 128; var t = NewTex(W, H); var px = new Color[W * H];
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+                {
+                    float n = Mathf.Sin(x * 0.9f + Mathf.Sin(y * 0.07f) * 3) * 0.5f + 0.5f;
+                    px[y * W + x] = Color.Lerp(Hex(0x2e2218), Hex(0x5a4430), n * 0.8f);
+                }
+            Speckle(px, W, H, 900, 0.2f, 2);
+            return Done(t, px);
+        }
+
+        public static Texture2D Leaves(int baseCol, int lightCol)
+        {
+            int S = 128; var t = NewTex(S, S); var px = new Color[S * S];
+            var b = Hex(baseCol); for (int i = 0; i < px.Length; i++) px[i] = b;
+            for (int i = 0; i < 900; i++) Disc(px, S, S, rng.Next(S), rng.Next(S), R(1.5f, 4), rng.NextDouble() < 0.5 ? Hex(lightCol) : Hex(baseCol) * 0.6f, 0.6f);
+            return Done(t, px);
+        }
+
+        public static Texture2D Planks()
+        {
+            int S = 128; var t = NewTex(S, S); var px = new Color[S * S];
+            for (int y = 0; y < S; y++)
+            {
+                int row = y / 16; float tone = 0.85f + ((row * 37) % 7) * 0.04f;
+                for (int x = 0; x < S; x++)
+                {
+                    float grain = Mathf.Sin((x + row * 13) * 0.3f + Mathf.Sin(y * 0.5f)) * 0.06f;
+                    var c = Hex(0x6e5236) * (tone + grain); c.a = 1;
+                    px[y * S + x] = (y % 16 == 0) ? Hex(0x2a1c10) : c;
+                }
+            }
+            Speckle(px, S, S, 500, 0.2f, 2);
+            return Done(t, px);
+        }
+
+        public static Texture2D Rock()
+        {
+            int S = 128; var t = NewTex(S, S); var px = new Color[S * S];
+            var b = Hex(0x6d6c66); for (int i = 0; i < px.Length; i++) px[i] = b;
+            for (int i = 0; i < 40; i++) Disc(px, S, S, rng.Next(S), rng.Next(S), R(4, 14), rng.NextDouble() < 0.5 ? Hex(0x55544f) : Hex(0x85837a), 0.4f);
+            for (int i = 0; i < 20; i++) Disc(px, S, S, rng.Next(S), rng.Next(S), R(3, 9), Hex(0x4f5e2a), 0.35f);   // 이끼
+            Speckle(px, S, S, 2500, 0.2f, 2);
+            return Done(t, px);
+        }
+
+        // ---------- 도심 ----------
+        public static Texture2D Asphalt()
+        {
+            int S = 256; var t = NewTex(S, S); var px = new Color[S * S];
+            var b = Hex(0x3a3b3d); for (int i = 0; i < px.Length; i++) px[i] = b;
+            Speckle(px, S, S, 9000, 0.18f, 2);
+            for (int i = 0; i < 18; i++) Disc(px, S, S, rng.Next(S), rng.Next(S), R(6, 20), Hex(0x2a2b2c), 0.3f);   // 얼룩
+            for (int i = 0; i < 5; i++)
+            {
+                float x = rng.Next(S), y = rng.Next(S);
+                for (int j = 0; j < 50; j++) { x += R(-2f, 2f); y += R(-2f, 2f); Disc(px, S, S, x, y, 0.7f, Hex(0x18191a), 0.6f); }   // 균열
+            }
+            return Done(t, px);
+        }
+
+        public static Texture2D Sidewalk()
+        {
+            int S = 128; var t = NewTex(S, S); var px = new Color[S * S];
+            var b = Hex(0x8e8a83); for (int i = 0; i < px.Length; i++) px[i] = b;
+            Speckle(px, S, S, 2500, 0.12f, 2);
+            for (int k = 0; k < S; k += 32) { Fill(px, S, k, 0, k + 2, S, Hex(0x4a4741), 0.6f, S); Fill(px, S, 0, k, S, k + 2, Hex(0x4a4741), 0.6f, S); }
+            return Done(t, px);
+        }
+
+        /// <summary>건물 외벽: 층마다 창문. 일부 창은 깨지거나 불이 켜져 있음.</summary>
+        public static Texture2D Facade(int wallCol, bool brick)
+        {
+            int S = 128; var t = NewTex(S, S); var px = new Color[S * S];
+            var w = Hex(wallCol); for (int i = 0; i < px.Length; i++) px[i] = w;
+            if (brick)
+                for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+                        if (y % 6 == 0 || (x + (y / 6 % 2) * 6) % 12 == 0) px[y * S + x] = Color.Lerp(w, Hex(0x2a2420), 0.45f);
+            Speckle(px, S, S, 1500, 0.12f, 2);
+            for (int fy = 0; fy < 2; fy++) for (int fx = 0; fx < 2; fx++)
+                {
+                    int x0 = fx * 64 + 14, y0 = fy * 64 + 18, x1 = x0 + 36, y1 = y0 + 34;
+                    double r = rng.NextDouble();
+                    Color glass = r < 0.15 ? Hex(0xd9b46a) : r < 0.35 ? Hex(0x0d0e10) : Hex(0x37434c);
+                    Fill(px, S, x0 - 3, y0 - 3, x1 + 3, y1 + 3, Hex(0x2b2b2b), 0.8f, S);
+                    Fill(px, S, x0, y0, x1, y1, glass, 1, S);
+                    Fill(px, S, x0, y0 + 16, x1, y0 + 18, Hex(0x2b2b2b), 0.9f, S);
+                    Fill(px, S, x0 + 17, y0, x0 + 19, y1, Hex(0x2b2b2b), 0.9f, S);
+                    Fill(px, S, x0 - 4, y0 - 6, x1 + 4, y0 - 3, Hex(0xb0aca4), 0.6f, S);   // 창턱
+                }
+            Fill(px, S, 0, 0, S, 6, Color.black, 0.25f, S);   // 층 사이 그림자
             return Done(t, px);
         }
 

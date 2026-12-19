@@ -34,8 +34,7 @@ namespace FpsStrike
             QualitySettings.shadowDistance = 90f;
             Gfx.Init();
             SetupCameras();
-            BuildWorld();
-            BuildNav();
+            LoadStage(0);
             BuildFx();
             BuildWeapons();
             Sound.Init(gameObject);
@@ -93,6 +92,7 @@ namespace FpsStrike
                 case St.Menu:
                     menuTime += dt;
                     yaw = Mathf.PI + menuTime * 0.08f; pitch = -0.06f; py = 0; px = Mathf.Sin(menuTime * 0.08f) * 6; pz = 20; eye = 1.65f;
+                    if (Controls.WeaponSlot > 0) SelectMenuStage(Controls.WeaponSlot - 1);
                     if (Controls.Confirm && menuReady) StartGame();
                     break;
                 case St.Pause:
@@ -111,8 +111,16 @@ namespace FpsStrike
 
         bool menuReady => menuTime > 0.3f;
 
+        void SelectMenuStage(int s)
+        {
+            menuStage = Mathf.Clamp(s, 0, StageNames.Length - 1);
+            LoadStage(menuStage);
+        }
+
         void StartGame()
         {
+            LoadStage(menuStage);
+            pendingStage = -1;
             ClearWorld();
             ResetPlayer();
             wave = score = kills = heads = shots = hits = toSpawn = 0;
@@ -121,7 +129,7 @@ namespace FpsStrike
             wasLocked = false;
             LockCursor(true);
             ignoreLookT = 0.2f;
-            Banner("작전 개시", "기지를 사수하라");
+            Banner("STAGE " + (stage + 1) + "  " + StageNames[stage], stageHints[stage]);
             for (int i = 0; i < 4; i++) DropPickup(pickupSpots[i].x, pickupSpots[i].y, PickType.Ammo);
         }
 
@@ -167,7 +175,11 @@ namespace FpsStrike
             if (interT > 0)
             {
                 interT -= dt;
-                if (interT <= 0) NextWave();
+                if (interT <= 0)
+                {
+                    if (pendingStage >= 0) { EnterNextStage(); interT = 3.5f; return; }   // 새 맵을 둘러볼 시간
+                    NextWave();
+                }
                 return;
             }
             if (toSpawn > 0)
@@ -186,13 +198,26 @@ namespace FpsStrike
             wave++;
             toSpawn = 4 + wave * 2;
             spawnT = 0.5f;
-            Banner("WAVE " + wave, waveHints[Mathf.Min(wave - 1, 3)] + (wave > 4 ? " - 적 강화" : ""));
+            string sub = waveHints[Mathf.Min(wave - 1, 3)] + (wave > 4 ? " - 적 강화" : "");
+            Banner("WAVE " + wave + "  (" + StageWave + "/" + WAVES_PER_STAGE + ")", sub);
             Sound.Play("wave", 0.8f);
         }
 
         void WaveClear()
         {
             int bonus = 250 * wave;
+            if (StageWave >= WAVES_PER_STAGE)
+            {
+                // 스테이지 클리어: 잠시 뒤 다음 맵으로
+                bonus += 1000 * (stage + 1);
+                AddScore(bonus);
+                pendingStage = stage + 1;
+                int next = pendingStage % StageNames.Length;
+                Banner("STAGE " + (stage + 1) + " 클리어", "보너스 +" + bonus + " - 다음 작전지: " + StageNames[next]);
+                Sound.Play("wave", 0.9f);
+                interT = 6f;
+                return;
+            }
             AddScore(bonus);
             Banner("WAVE 클리어", "보너스 +" + bonus + " - 보급품 투하");
             interT = 8f;
@@ -204,6 +229,18 @@ namespace FpsStrike
             DropPickup(pickupSpots[idx[2]].x, pickupSpots[idx[2]].y, PickType.Ammo);
             DropPickup(pickupSpots[idx[3]].x, pickupSpots[idx[3]].y, wave % 2 == 1 ? PickType.Nade : PickType.Health);
             if (nades < 2) nades++;
+        }
+
+        /// <summary>다음 맵을 만들고 플레이어를 시작 지점으로 옮깁니다. 체력은 가득, 수류탄은 최소 2개.</summary>
+        void EnterNextStage()
+        {
+            int s = pendingStage; pendingStage = -1;
+            LoadStage(s);
+            px = 0; py = 0; pz = 36; vx = vy = vz = 0; yaw = Mathf.PI; pitch = 0; onGround = true; crouch = false;
+            hp = 100; if (nades < 2) nades = 2;
+            for (int i = 0; i < 4; i++) DropPickup(pickupSpots[i].x, pickupSpots[i].y, PickType.Ammo);
+            Banner("STAGE " + (stage + 1) + "  " + StageNames[stage], stageHints[stage]);
+            ignoreLookT = 0.2f;
         }
 
         void AddScore(int n)
