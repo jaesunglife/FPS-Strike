@@ -22,15 +22,18 @@ namespace FpsStrike
         Material[] mCont;
         readonly List<Transform> flames = new List<Transform>();
 
-        static readonly Vector2[] pickupSpots = {
+        Vector2[] pickupSpots;
+        static readonly Vector2[] refinerySpots = {
             new Vector2(0, -7), new Vector2(0, 7), new Vector2(-24, 0), new Vector2(24, 0), new Vector2(-36, -38),
             new Vector2(36, 38), new Vector2(38, -38), new Vector2(-38, 38), new Vector2(-16, -16), new Vector2(16, 16) };
 
-        void BuildWorld()
-        {
-            worldRoot = new GameObject("World").transform;
+        Light sunLight;
+        bool worldMatsReady;
 
-            // 하늘, 안개, 조명 (해 질 녘)
+        /// <summary>하늘, 안개, 주변광, 해를 한 번에 설정합니다.</summary>
+        void Atmos(Color skyTint, Color skyGround, float exposure, float atmo, Color fogCol, float fogStart, float fogEnd,
+                   Color ambSky, Color ambEq, Color ambGround, Color sunCol, float sunInt, Vector3 sunEuler)
+        {
             var skyShader = Shader.Find("Skybox/Procedural");
             var skyMat = Resources.Load<Material>("FpsStrike/Sky");
             if (skyMat == null && skyShader != null) skyMat = new Material(skyShader);
@@ -38,33 +41,42 @@ namespace FpsStrike
             {
                 skyMat = new Material(skyMat);
                 if (skyMat.HasProperty("_SunSize")) skyMat.SetFloat("_SunSize", 0.05f);
-                if (skyMat.HasProperty("_AtmosphereThickness")) skyMat.SetFloat("_AtmosphereThickness", 1.6f);
-                if (skyMat.HasProperty("_SkyTint")) skyMat.SetColor("_SkyTint", new Color(0.55f, 0.45f, 0.5f));
-                if (skyMat.HasProperty("_GroundColor")) skyMat.SetColor("_GroundColor", new Color(0.35f, 0.24f, 0.2f));
-                if (skyMat.HasProperty("_Exposure")) skyMat.SetFloat("_Exposure", 1.25f);
+                if (skyMat.HasProperty("_AtmosphereThickness")) skyMat.SetFloat("_AtmosphereThickness", atmo);
+                if (skyMat.HasProperty("_SkyTint")) skyMat.SetColor("_SkyTint", skyTint);
+                if (skyMat.HasProperty("_GroundColor")) skyMat.SetColor("_GroundColor", skyGround);
+                if (skyMat.HasProperty("_Exposure")) skyMat.SetFloat("_Exposure", exposure);
                 RenderSettings.skybox = skyMat;
             }
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogStartDistance = 35; RenderSettings.fogEndDistance = 170;
-            RenderSettings.fogColor = new Color(0.66f, 0.45f, 0.36f);
+            RenderSettings.fogStartDistance = fogStart; RenderSettings.fogEndDistance = fogEnd;
+            RenderSettings.fogColor = fogCol;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.52f, 0.58f, 0.72f);
-            RenderSettings.ambientEquatorColor = new Color(0.62f, 0.45f, 0.36f);
-            RenderSettings.ambientGroundColor = new Color(0.32f, 0.22f, 0.16f);
+            RenderSettings.ambientSkyColor = ambSky;
+            RenderSettings.ambientEquatorColor = ambEq;
+            RenderSettings.ambientGroundColor = ambGround;
 
-            var sunGo = new GameObject("Sun");
-            var sun = sunGo.AddComponent<Light>();
-            sun.type = LightType.Directional;
-            sun.color = new Color(1f, 0.77f, 0.55f);
-            sun.intensity = 1.25f;
-            sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.8f;
-            sunGo.transform.rotation = Quaternion.Euler(14f, 35f, 0f);
-            RenderSettings.sun = sun;
-            foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
-                if (l != sun && l.type == LightType.Directional) l.enabled = false;
+            if (sunLight == null)
+            {
+                var sunGo = new GameObject("Sun");
+                sunLight = sunGo.AddComponent<Light>();
+                sunLight.type = LightType.Directional;
+                sunLight.shadows = LightShadows.Soft;
+                sunLight.shadowStrength = 0.8f;
+                RenderSettings.sun = sunLight;
+                foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
+                    if (l != sunLight && l.type == LightType.Directional) l.enabled = false;
+            }
+            sunLight.color = sunCol;
+            sunLight.intensity = sunInt;
+            sunLight.transform.rotation = Quaternion.Euler(sunEuler);
+            DynamicGI.UpdateEnvironment();
+        }
 
+        void InitWorldMats()
+        {
+            if (worldMatsReady) return;
+            worldMatsReady = true;
             mGround = Gfx.Lit(Color.white, Gfx.Ground());
             mConc = Gfx.Lit(Color.white, Gfx.Concrete());
             mCrate = Gfx.Lit(Color.white, Gfx.Crate());
@@ -77,6 +89,21 @@ namespace FpsStrike
             mCont = new Material[cc.Length];
             for (int i = 0; i < cc.Length; i++)
                 mCont[i] = Gfx.Lit(new Color(((cc[i] >> 16) & 255) / 255f, ((cc[i] >> 8) & 255) / 255f, (cc[i] & 255) / 255f), ct, 0.2f);
+        }
+
+        /// <summary>스테이지 번호에 맞는 맵을 만듭니다. 0 붉은 정유소, 1 안개 숲, 2 폐허 도심.</summary>
+        void BuildWorld(int stageIdx = 0)
+        {
+            worldRoot = new GameObject("World").transform;
+            InitWorldMats();
+            if (stageIdx == 1) { BuildForest(); return; }
+            if (stageIdx == 2) { BuildCity(); return; }
+
+            // 해 질 녘 사막
+            Atmos(new Color(0.55f, 0.45f, 0.5f), new Color(0.35f, 0.24f, 0.2f), 1.25f, 1.6f, new Color(0.66f, 0.45f, 0.36f), 35, 170,
+                  new Color(0.52f, 0.58f, 0.72f), new Color(0.62f, 0.45f, 0.36f), new Color(0.32f, 0.22f, 0.16f),
+                  new Color(1f, 0.77f, 0.55f), 1.25f, new Vector3(14f, 35f, 0f));
+            pickupSpots = refinerySpots;
 
             // 바닥
             var g = Gfx.Obj("Ground", Gfx.BoxMesh(400, 0.2f, 400, 5f), mGround, worldRoot, new Vector3(0, -0.1f, 0), Vector3.one);

@@ -5,13 +5,21 @@ namespace FpsStrike
 {
     /// <summary>
     /// 자동 플레이 점검 모드. 실행 인자에 -autotest 가 있을 때만 켜집니다 (평소 플레이에는 영향 없음).
-    ///   FpsStrike.app --args -autotest [-autotestOut 폴더] [-autotestTime 초]
+    ///   FpsStrike.app --args -autotest [-autotestOut 폴더] [-autotestTime 초] [-autotestStage N] [-autotestFastStage]
+    ///   -autotestStage N: 메뉴에서 시작 스테이지 N(0..2)을 고르고 메뉴 화면을 찍은 뒤 시작합니다.
+    ///   -autotestFastStage: 연출 장면 대신 스테이지마다 시작·전경·체력 HUD·이동(감시탑/인도 턱) 점검을 하고,
+    ///     웨이브를 빨리 끝내 다음 맵까지 진행합니다. 스크린샷 이름 앞에 s<스테이지>- 가 붙습니다.
     /// 메뉴를 건너뛰고 바로 시작, 무적, 창이 뒤에 있어도 계속 진행, 보이는 적을 자동 조준·사격합니다.
     /// 10/30/60초에 스크린샷을 남기고, 5초마다 적 상태(위치, 끼임 시간, 엄폐 단계)를 로그에 적은 뒤 종료합니다.
     /// </summary>
     public partial class Game
     {
         static readonly bool autoTest = HasArg("-autotest");
+        static readonly bool atFast = HasArg("-autotestFastStage");
+        float atMenuT; bool atMenuShot;
+        int atStage = -1, atWave = -1; float atStageT, atWaveT, atClearT = -1;
+        int atFrames, atSlow; float atFpsTime, atFpsMin = 1e9f, atStuckMax; int atKills0;
+        float atSavedY, atMoveMaxY; Vector2 atMoveFrom; string atMoveName;
         float atTime, atLogT;
         int atShot;
         static readonly float[] AtShots = { 10f, 30f, 60f };
@@ -60,6 +68,7 @@ namespace FpsStrike
         {
             string dir = ArgValue("-autotestOut", Path.Combine(Application.temporaryCachePath, "autotest"));
             Directory.CreateDirectory(dir);
+            if (atFast && state != St.Menu) name = "s" + stage + "-" + name;
             StartCoroutine(AtCapture(Path.Combine(dir, name + ".png")));
         }
 
@@ -155,13 +164,114 @@ namespace FpsStrike
             return true;
         }
 
+        void AtStageSummary()
+        {
+            if (atStage < 0) return;
+            Debug.Log($"[AutoTest] stage {atStage} summary: fps avg={(atFpsTime > 0 ? atFrames / atFpsTime : 0):0} min={atFpsMin:0} slowFrames(<30)={atSlow}/{atFrames} stuckMax={atStuckMax:0.0}s kills={kills - atKills0} time={atStageT:0}s");
+        }
+
+        /// <summary>-autotestFastStage: 스테이지 점검 장면. 진행 중(플레이어를 붙잡아 둠)이면 true.</summary>
+        bool FastStage()
+        {
+            float udt = Time.unscaledDeltaTime;
+            if (stage != atStage)
+            {
+                AtStageSummary();
+                atStage = stage; atStageT = 0; atFrames = 0; atSlow = 0; atFpsTime = 0; atFpsMin = 1e9f; atStuckMax = 0; atKills0 = kills;
+                atTaken.Clear(); atDeathShot = false; atClearT = -1;
+                Debug.Log($"[AutoTest] stage {stage} {StageNames[stage]} start: player=({px:0.0},{pz:0.0}) blocked={BlockedAt(px, pz, PR)} boxes={boxes.Count} renderers={worldRoot.GetComponentsInChildren<MeshRenderer>().Length}");
+            }
+            atStageT += dt;
+            if (atStageT > 2f) { atFrames++; atFpsTime += udt; if (udt > 0) atFpsMin = Mathf.Min(atFpsMin, 1f / udt); if (udt > 1f / 30f) atSlow++; }
+            foreach (var e in enemies) if (e.alive) atStuckMax = Mathf.Max(atStuckMax, e.stuckT);
+
+            // 웨이브: 16초 뒤 남은 적을 모두 정리, 웨이브 사이 대기는 짧게
+            if (wave != atWave) { atWave = wave; atWaveT = 0; }
+            atWaveT += dt;
+            if (pendingStage >= 0)
+            {
+                if (atClearT < 0) atClearT = 0;
+                atClearT += dt;
+                if (atClearT > 0.7f && !atTaken.Contains("clear")) { atTaken.Add("clear"); Shot("clear"); }
+                if (atClearT > 1.2f) interT = Mathf.Min(interT, 0.3f);
+            }
+            else if (wave > 0 && atStageT > 8f)
+            {
+                if (atWaveT > 16f && (toSpawn > 0 || AliveCount(null) > 0)) { toSpawn = 0; DebugKillAll(); }
+                if (toSpawn == 0 && AliveCount(null) == 0 && interT > 1.5f) interT = 1.5f;
+            }
+
+            if (atStageT > 7.5f) return false;
+            // 0~7.5초: 웨이브를 미루고 점검 장면
+            interT = Mathf.Max(interT, 1f);
+            Controls.Fire = false; Controls.Ads = false; Controls.Move = Vector2.zero; Controls.Jump = false; Controls.Sprint = false;
+            float t = atStageT;
+            if (t < 1.0f) { yaw = Mathf.PI; pitch = -0.02f; }
+            else if (t < 1.1f) { if (!atTaken.Contains("start")) { atTaken.Add("start"); Shot("start"); atSavedY = py; } }
+            else if (t < 1.6f)
+            {
+                py = 22f; vy = 0; yaw = Mathf.PI; pitch = -0.5f;
+                if (t > 1.4f && !atTaken.Contains("overview")) { atTaken.Add("overview"); Shot("overview"); }
+            }
+            else if (t < 2.6f)
+            {
+                if (py > 10) { py = atSavedY; vy = 0; }
+                yaw = Mathf.PI; pitch = -0.02f;
+                if (!atTaken.Contains("hurt0")) { atTaken.Add("hurt0"); god = false; DamagePlayer(42, px, pz - 6); god = true; }
+                if (t > 2.3f && !atTaken.Contains("hurt")) { atTaken.Add("hurt"); Shot("hurt"); }
+            }
+            else if (t < 3f) { hp = 100; }
+            else if (stage != 0 && t < 7f)
+            {
+                // 이동 점검: 숲은 감시탑(27,27) 상자 밟고 오르기, 도심은 인도 턱(x=16) 넘기
+                if (atMoveName == null)
+                {
+                    if (stage == 1) { atMoveName = "tower"; px = 20f; pz = 27f; }
+                    else { atMoveName = "curb"; px = 11f; pz = 26f; }
+                    py = 0; vx = vz = vy = 0; atMoveFrom = new Vector2(px, pz); atMoveMaxY = 0;
+                }
+                yaw = Mathf.PI * 0.5f; pitch = -0.1f;
+                Controls.Move = new Vector2(0, 1);
+                if (atMoveName == "tower") Controls.Jump = onGround;
+                atMoveMaxY = Mathf.Max(atMoveMaxY, py);
+                // 감시탑 위에 올라서면 멈춰서 마을 쪽을 내려다보고 찍음
+                if (atMoveName == "tower" && py > 2.2f && onGround)
+                {
+                    Controls.Move = Vector2.zero; Controls.Jump = false; vx = vz = 0;
+                    yaw = Mathf.PI * 1.25f; pitch = -0.25f;
+                    if (!atTaken.Contains("tower0")) { atTaken.Add("tower0"); Debug.Log($"[AutoTest] tower top reached at ({px:0.0},{pz:0.0}) y={py:0.00} t={t:0.0}"); }
+                    else if (!atTaken.Contains("tower")) { atTaken.Add("tower"); Shot("tower"); }
+                }
+                if (atMoveName == "curb" && t > 3.9f && !atTaken.Contains("curb")) { atTaken.Add("curb"); Shot("curb"); }
+            }
+            else if (atMoveName != null)
+            {
+                Debug.Log($"[AutoTest] move {atMoveName}: from=({atMoveFrom.x:0.0},{atMoveFrom.y:0.0}) to=({px:0.0},{pz:0.0}) y={py:0.00} maxY={atMoveMaxY:0.00} dist={Vector2.Distance(atMoveFrom, new Vector2(px, pz)):0.0}");
+                atMoveName = null;
+                px = 0; pz = 36; py = 0; vx = vz = vy = 0;
+            }
+            return true;
+        }
+
         /// <summary>Controls.Read() 직후에 불립니다. 입력을 덮어써서 자동으로 플레이합니다.</summary>
         void AutoTestTick()
         {
             if (!autoTest) return;
             Application.runInBackground = true;
             god = true;
-            if (state == St.Menu) { if (menuReady) StartGame(); return; }
+            if (state == St.Menu)
+            {
+                int.TryParse(ArgValue("-autotestStage", "-1"), out int st0);
+                if (st0 >= 0)
+                {
+                    atMenuT += dt;
+                    if (atMenuT < 0.6f) { SelectMenuStage(st0); return; }
+                    if (!atMenuShot) { atMenuShot = true; Shot("menu"); return; }
+                    if (atMenuT < 1.2f) return;
+                }
+                if (menuReady) StartGame();
+                return;
+            }
             if (state == St.Pause) { ResumeGame(); return; }
             if (state != St.Play) return;
 
@@ -169,6 +279,7 @@ namespace FpsStrike
             Controls.Look = Controls.PadLook = Vector2.zero;
             Controls.Pause = false;
 
+            if (atFast) { scStep = 99; if (FastStage()) return; }
             if (Showcase()) return;
             // 탄약이 떨어져 점검이 멈추지 않게 예비 탄약을 채웁니다
             for (int i = 0; i < weapons.Length; i++) if (weapons[i].res > 0 && resAmmo[i] < weapons[i].mag) resAmmo[i] = weapons[i].res;
@@ -263,7 +374,7 @@ namespace FpsStrike
             }
 
             float.TryParse(ArgValue("-autotestTime", "62"), out float limit);
-            if (atTime >= limit) { Debug.Log("[AutoTest] done"); Application.Quit(); }
+            if (atTime >= limit) { if (atFast) AtStageSummary(); Debug.Log("[AutoTest] done"); Application.Quit(); }
         }
     }
 }

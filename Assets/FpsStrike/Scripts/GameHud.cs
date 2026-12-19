@@ -15,6 +15,7 @@ namespace FpsStrike
         readonly List<FeedItem> feed = new List<FeedItem>();
         string bannerA = "", bannerB = ""; float bannerT;
         float hitT; bool hitHead, hitKill;
+        float hpGhost = 100, hpPrev = 100, healT;   // 체력 막대: 방금 잃은 만큼 흰색으로 남았다가 줄어듦, 회복하면 초록 번쩍임
 
         static readonly Color Amber = new Color(1f, 0.7f, 0.25f), Amber2 = new Color(1f, 0.85f, 0.54f), Red = new Color(1f, 0.33f, 0.23f);
 
@@ -107,12 +108,13 @@ namespace FpsStrike
             if (vig > 0) { var o = GUI.color; GUI.color = new Color(1, 1, 1, Mathf.Clamp01(vig)); GUI.DrawTexture(new Rect(0, 0, W, H), texVig); GUI.color = o; }
 
             // 왼쪽 위: 웨이브
-            var r = new Rect(16 * u, 14 * u, 150 * u, 58 * u);
+            var r = new Rect(16 * u, 14 * u, 190 * u, 78 * u);
             Fill(r, texPanel); FillC(new Rect(r.x, r.y, 3 * u, r.height), Amber);
-            Txt(new Rect(r.x + 14 * u, r.y + 4 * u, r.width, 28 * u), "WAVE " + Mathf.Max(1, wave), stMid, null, Amber);
-            Txt(new Rect(r.x + 14 * u, r.y + 32 * u, r.width, 20 * u), "남은 적 " + (toSpawn + AliveCount(null)), stSmall);
+            Txt(new Rect(r.x + 14 * u, r.y + 4 * u, r.width, 20 * u), "STAGE " + (stage + 1) + "  " + StageNames[stage], stSmall, null, Amber2);
+            Txt(new Rect(r.x + 14 * u, r.y + 24 * u, r.width, 28 * u), "WAVE " + Mathf.Max(1, wave) + " <size=" + Mathf.RoundToInt(15 * u) + "><color=#ffffffaa>(" + Mathf.Max(1, StageWave) + "/" + WAVES_PER_STAGE + ")</color></size>", stMid, null, Amber);
+            Txt(new Rect(r.x + 14 * u, r.y + 52 * u, r.width, 20 * u), "남은 적 " + (toSpawn + AliveCount(null)), stSmall);
 
-            DrawRadar(new Rect(16 * u, 84 * u, 150 * u, 150 * u));
+            DrawRadar(new Rect(16 * u, 102 * u, 150 * u, 150 * u));
 
             // 오른쪽 위: 점수와 처치 기록
             Txt(new Rect(W - 316 * u, 12 * u, 300 * u, 34 * u), score.ToString("N0"), stMid, TextAnchor.MiddleRight);
@@ -130,13 +132,27 @@ namespace FpsStrike
             }
             feed.RemoveAll(f => f.t <= 0);
 
-            // 왼쪽 아래: 체력
-            r = new Rect(16 * u, H - 100 * u, 280 * u, 84 * u);
-            Fill(r, texPanel); FillC(new Rect(r.x, r.y, 3 * u, r.height), Amber);
-            Txt(new Rect(r.x + 14 * u, r.y + 4 * u, 200 * u, 40 * u), Mathf.CeilToInt(hp).ToString(), stBig, null, hp < 35 ? Red : Color.white);
-            FillC(new Rect(r.x + 14 * u, r.y + 48 * u, 252 * u, 10 * u), new Color(1, 1, 1, 0.15f));
-            FillC(new Rect(r.x + 14 * u, r.y + 48 * u, 252 * u * hp / 100f, 10 * u), new Color(1f, 0.65f, 0.3f));
-            Txt(new Rect(r.x + 14 * u, r.y + 62 * u, 250 * u, 18 * u), "수류탄 " + (nades > 0 ? nades + "개" : "없음"), stSmall, null, Amber2);
+            // 왼쪽 아래: 체력 (숫자, 색이 바뀌는 막대, 방금 잃은 체력 흔적)
+            if (hp > hpPrev + 0.5f) healT = 0.6f;
+            hpPrev = hp;
+            if (hpGhost < hp) hpGhost = hp; else hpGhost = Mathf.MoveTowards(hpGhost, hp, hdt * (hurtT > 0 ? 8 : 40));
+            healT = Mathf.Max(0, healT - hdt);
+            float hpK = Mathf.Clamp01(hp / 100f);
+            Color hpCol = hpK > 0.6f ? new Color(0.36f, 0.86f, 0.42f) : hpK > 0.3f ? new Color(1f, 0.78f, 0.25f) : Red;
+            bool danger = hp < 35;
+            r = new Rect(16 * u, H - 112 * u, 300 * u, 96 * u);
+            Fill(r, texPanel); FillC(new Rect(r.x, r.y, 3 * u, r.height), danger ? Red : hpCol);
+            // 십자 아이콘
+            float ix = r.x + 16 * u, iy = r.y + 12 * u, isz = 26 * u, ith = 9 * u;
+            FillC(new Rect(ix + (isz - ith) / 2, iy, ith, isz), hpCol); FillC(new Rect(ix, iy + (isz - ith) / 2, isz, ith), hpCol);
+            Txt(new Rect(ix + 36 * u, r.y + 4 * u, 200 * u, 44 * u), Mathf.CeilToInt(hp) + " <size=" + Mathf.RoundToInt(18 * u) + "><color=#ffffff88>/ 100</color></size>", stBig, null, danger ? Red : Color.white);
+            Txt(new Rect(r.x + 14 * u, r.y + 6 * u, r.width - 28 * u, 20 * u), danger && Mathf.Sin(gameTime * 8) > 0 ? "위험" : "체력", stSmall, TextAnchor.MiddleRight, danger ? Red : new Color(1, 1, 1, 0.6f));
+            var bar = new Rect(r.x + 14 * u, r.y + 54 * u, 272 * u, 14 * u);
+            FillC(bar, new Color(1, 1, 1, 0.12f));
+            FillC(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01(hpGhost / 100f), bar.height), new Color(1, 1, 1, 0.55f));
+            FillC(new Rect(bar.x, bar.y, bar.width * hpK, bar.height), healT > 0 ? Color.Lerp(hpCol, Color.white, healT) : hpCol);
+            for (int k = 1; k < 4; k++) FillC(new Rect(bar.x + bar.width * k / 4f - u, bar.y, 2 * u, bar.height), new Color(0, 0, 0, 0.45f));   // 25 단위 눈금
+            Txt(new Rect(r.x + 14 * u, r.y + 72 * u, 250 * u, 18 * u), "수류탄 " + (nades > 0 ? nades + "개" : "없음"), stSmall, null, Amber2);
 
             // 오른쪽 아래: 무기와 탄약
             var w = weapons[cur];
@@ -279,11 +295,21 @@ namespace FpsStrike
 
         void DrawMenu(float u, float W, float H)
         {
-            var r = Card(u, W, H, 580, 470);
+            var r = Card(u, W, H, 580, 520);
             float x = r.x + 30 * u, y = r.y + 26 * u, cw = r.width - 60 * u;
             Txt(new Rect(x, y, cw, 60 * u), "FPS <color=#ffb23f>STRIKE</color>", stTitle); y += 64 * u;
-            Txt(new Rect(x, y, cw, 26 * u), "작전명: 붉은 정유소", stMid, null, Amber2); y += 36 * u;
-            GUI.Label(new Rect(x, y, cw, 70 * u), "해 질 녘, 사막 끝의 버려진 정유 기지. 붉은 전갈단이 몰려온다. 웨이브를 버틸수록 적은 강해진다. 컨테이너 위로 뛰어올라 높은 곳을 차지하고, 저격수의 붉은 조준선을 조심하라.", stBody); y += 78 * u;
+            // 시작 스테이지 고르기 (숫자키 1 2 3)
+            float bw = (cw - 20 * u) / 3f;
+            for (int i = 0; i < StageNames.Length; i++)
+            {
+                var br = new Rect(x + i * (bw + 10 * u), y, bw, 40 * u);
+                bool sel = i == menuStage;
+                FillC(br, sel ? new Color(1f, 0.7f, 0.25f, 0.9f) : new Color(1, 1, 1, 0.08f));
+                Txt(br, (i + 1) + "  " + StageNames[i], stSmall, TextAnchor.MiddleCenter, sel ? Color.black : Color.white);
+                if (GUI.Button(br, GUIContent.none, GUIStyle.none) && menuReady) SelectMenuStage(i);
+            }
+            y += 50 * u;
+            GUI.Label(new Rect(x, y, cw, 70 * u), stageDesc[menuStage] + " 스테이지마다 웨이브 3개를 버티면 다음 작전지로 이동한다.", stBody); y += 78 * u;
             string[] keys = {
                 "<color=#ffd98a>WASD</color>  이동    <color=#ffd98a>Shift</color>  달리기    <color=#ffd98a>Space</color>  점프    <color=#ffd98a>C</color>  앉기",
                 "<color=#ffd98a>마우스</color>  조준    <color=#ffd98a>왼쪽 클릭</color>  사격    <color=#ffd98a>오른쪽 클릭</color>  정조준",
@@ -311,11 +337,11 @@ namespace FpsStrike
 
         void DrawOver(float u, float W, float H)
         {
-            var r = Card(u, W, H, 480, 400);
+            var r = Card(u, W, H, 480, 432);
             float x = r.x + 30 * u, y = r.y + 26 * u, cw = r.width - 60 * u;
             Txt(new Rect(x, y, cw, 56 * u), "작전 <color=#ffb23f>실패</color>", stBig); y += 70 * u;
             int acc = shots > 0 ? Mathf.RoundToInt(hits * 100f / shots) : 0;
-            string[,] rows = { { "도달 웨이브", wave.ToString() }, { "점수", score.ToString("N0") }, { "처치", kills.ToString() }, { "헤드샷", heads.ToString() }, { "명중률", acc + "%" }, { "최고 기록", hi.ToString("N0") } };
+            string[,] rows = { { "작전지", "STAGE " + (stage + 1) + " " + StageNames[stage] }, { "도달 웨이브", wave.ToString() }, { "점수", score.ToString("N0") }, { "처치", kills.ToString() }, { "헤드샷", heads.ToString() }, { "명중률", acc + "%" }, { "최고 기록", hi.ToString("N0") } };
             for (int i = 0; i < rows.GetLength(0); i++)
             {
                 Txt(new Rect(x, y, cw, 28 * u), rows[i, 0], stMid);
