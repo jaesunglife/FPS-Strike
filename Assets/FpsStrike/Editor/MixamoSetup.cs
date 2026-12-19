@@ -144,10 +144,10 @@ namespace FpsStrike.EditorTools
                 var sCrouch = sm.AddState("Crouch"); sCrouch.motion = crouch;
                 foreach (var s in new[] { sIdle, sWalk })
                 {
-                    var t = s.AddTransition(sCrouch); t.hasExitTime = false; t.duration = 0.2f;
+                    var t = s.AddTransition(sCrouch); t.hasExitTime = false; t.duration = 0.3f;
                     t.AddCondition(AnimatorConditionMode.If, 0, "Crouch");
                 }
-                var back = sCrouch.AddTransition(sIdle); back.hasExitTime = false; back.duration = 0.2f;
+                var back = sCrouch.AddTransition(sIdle); back.hasExitTime = false; back.duration = 0.25f;
                 back.AddCondition(AnimatorConditionMode.IfNot, 0, "Crouch");
             }
             if (die != null)

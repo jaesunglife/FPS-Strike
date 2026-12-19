@@ -42,6 +42,7 @@ namespace FpsStrike
 
         // ---------- 연출 스크린샷: 가까운 적 3명(한 명은 웅크림)과 무기별 정조준 ----------
         bool atDeathShot;
+        float atCoverCrouchT, atCoverAimT = -1; Enemy atCoverE;
         int scStep = -1; float scT, scYaw; readonly System.Collections.Generic.List<Enemy> scEnemies = new System.Collections.Generic.List<Enemy>();
         readonly System.Collections.Generic.List<Vector2> scPos = new System.Collections.Generic.List<Vector2>();
         static readonly string[] ScWeapon = { "rifle", "pistol", "shotgun" };
@@ -143,6 +144,28 @@ namespace FpsStrike
                 foreach (var e in enemies)
                     if (!e.alive && e.deathT > 0.6f) { atDeathShot = true; Shot("enemy-dying"); break; }
 
+            // 엄폐물 뒤에서 웅크린 적 (처음 한 번: 그쪽을 0.5초 바라본 뒤 찍음)
+            foreach (var e in enemies)
+                if (e.alive && e.hasCover && e.crouchK > 0.95f && Vector2.Distance(new Vector2(e.x, e.z), e.cover) < 0.7f)
+                {
+                    atCoverCrouchT += dt;
+                    if (atCoverAimT < 0 && (e.x - px) * (e.x - px) + (e.z - pz) * (e.z - pz) < 35 * 35) { atCoverAimT = 0; atCoverE = e; }
+                }
+            if (atCoverAimT >= 0 && atCoverE != null)
+            {
+                atCoverAimT += dt;
+                float dx = atCoverE.x - px, dz = atCoverE.z - pz;
+                yaw = Mathf.Atan2(dx, dz); pitch = Mathf.Atan2(0.8f - (py + eye), Mathf.Sqrt(dx * dx + dz * dz));
+                Controls.Fire = false;
+                if (atCoverAimT > 0.5f)
+                {
+                    Shot("enemy-cover");
+                    Debug.Log($"[AutoTest] cover shot: dist={Mathf.Sqrt(dx * dx + dz * dz):0.0} los={atCoverE.los} crouch={atCoverE.crouchK:0.0}");
+                    atCoverE = null;
+                }
+                return;
+            }
+
             // 가장 가까운, 보이는 적을 조준합니다.
             Enemy best = null; float bd = 1e9f;
             var eyeP = new Vector3(px, py + eye, pz);
@@ -172,7 +195,7 @@ namespace FpsStrike
             {
                 atLogT = 5f;
                 var sb = new System.Text.StringBuilder();
-                sb.AppendFormat("[AutoTest] t={0:0} wave={1} kills={2} score={3} hp={4:0} shots={5} hits={6} enemies:", atTime, wave, kills, score, hp, shots, hits);
+                sb.AppendFormat("[AutoTest] t={0:0} wave={1} kills={2} score={3} hp={4:0} shots={5} hits={6} coverCrouch={7:0.0}s coverGiveUps={8} enemies:", atTime, wave, kills, score, hp, shots, hits, atCoverCrouchT, coverGiveUps);
                 foreach (var e in enemies)
                     if (e.alive) sb.AppendFormat(" {0}({1:0.0},{2:0.0} hp{3:0} stuck{4:0.0} cover{5}{6} crouch{7:0.0} path{8}/{9})",
                         e.type, e.x, e.z, e.hp, e.stuckT, e.hasCover ? "Y" : "N", e.coverState, e.crouchK, e.pathIdx, e.path.Count);

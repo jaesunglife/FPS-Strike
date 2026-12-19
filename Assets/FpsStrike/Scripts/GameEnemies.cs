@@ -123,6 +123,8 @@ namespace FpsStrike
             return new Vector2(dx, dz);
         }
 
+        int coverGiveUps;   // 웅크렸는데도 보여서 엄폐를 포기한 횟수 (자동 점검 로그용)
+
         float EnemyEye(Enemy e) => (1.55f - e.cDrop * e.crouchK) * e.s;
 
         Vector3 EnemyMuzzle(Enemy e)
@@ -194,7 +196,7 @@ namespace FpsStrike
                 }
             }
             // 엄폐 중인데 엄폐 지점이 플레이어에게 노출되면 포기
-            if (atCover && e.coverState == 0 && e.crouchK > 0.9f && e.los) { e.hasCover = false; e.coverCd = 3f; }
+            if (atCover && e.coverState == 0 && e.crouchK > 0.9f && e.los) { e.hasCover = false; e.coverCd = 3f; coverGiveUps++; }
             e.crouchK = Mathf.MoveTowards(e.crouchK, wantCrouch ? 1 : 0, dt * 5);
             if (e.rig != null && e.rig.model && !e.rig.animCrouch) e.crouchK = 0; // 웅크림 애니가 없는 모델은 서서 엄폐(땅에 파묻히지 않게)
 
