@@ -56,7 +56,7 @@ namespace FpsStrike
         /// <summary>처음 몇 초 동안 연출 장면을 찍습니다. 진행 중이면 true.</summary>
         bool Showcase()
         {
-            if (scStep >= 9) return false;
+            if (scStep >= 99) return false;
             scT += dt;
             Controls.Fire = false;
             if (scStep == -1)
@@ -99,16 +99,17 @@ namespace FpsStrike
                 if (i == 2) { e.crouchK = 1f; e.yaw += Mathf.PI * 0.5f; } // 옆모습으로 웅크린 자세 확인
             }
             yaw = scYaw;
-            Controls.Ads = scStep >= 2;
+            int ph = (scStep - 2) % 3, wi = (scStep - 2) / 3;   // 무기마다: 0 꺼내기, 1 기본 화면, 2 정조준
+            Controls.Ads = scStep >= 2 && ph == 2;
             switch (scStep)
             {
                 case 0: if (scT > 0.15f) { scStep = 1; scT = 0; } break;
                 case 1: if (scT > 0.5f) { Shot("close-enemies"); scStep = 2; scT = 0; } break;
                 default:
-                    int w = (scStep - 2) / 2; bool shoot = (scStep - 2) % 2 == 1;
-                    if (w >= 3) { Controls.Ads = false; SelectWeapon(0, true); interT = 2.5f; scStep = 9; Debug.Log("[AutoTest] showcase done"); return false; }
-                    if (!shoot) { if (scT > 0.05f) { if (cur != w) SelectWeapon(w, true); scStep++; scT = 0; } }
-                    else if (scT > 1.1f) { Shot("ads-" + ScWeapon[w]); scStep++; scT = 0; }
+                    if (wi >= 3) { Controls.Ads = false; SelectWeapon(0, true); interT = 2.5f; scStep = 99; Debug.Log("[AutoTest] showcase done"); return false; }
+                    if (ph == 0) { if (scT > 0.05f) { if (cur != wi) SelectWeapon(wi, true); scStep++; scT = 0; } }
+                    else if (ph == 1) { if (scT > 0.8f) { Shot("hip-" + ScWeapon[wi]); scStep++; scT = 0; } }
+                    else if (scT > 1.1f) { Shot("ads-" + ScWeapon[wi]); scStep++; scT = 0; }
                     break;
             }
             // 가운데 적의 가슴을 겨눕니다.
